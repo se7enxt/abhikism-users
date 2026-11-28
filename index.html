@@ -660,7 +660,8 @@
           </div>
         </div>
         <div class="btn-row">
-          <a href="https://games.abhikism.com/daakbaksher-gaan/" class="btn-submit crimson" style="padding:7px 13px;font-size:12.5px;">📮 Play DaakBaksher Gaan</a>
+          <a href="https://games.abhikism.com/taar-kata-ektara/" class="btn-submit crimson" style="padding:7px 13px;font-size:12.5px;">🌙 Play Taar Kata Ektara</a>
+          <a href="https://games.abhikism.com/daakbaksher-gaan/" class="btn-submit secondary" style="padding:7px 13px;font-size:12.5px;">📮 DaakBaksher Gaan</a>
           <button type="button" class="btn-submit secondary" onclick="handleMemberLogout()" style="padding:7px 13px;font-size:12.5px;">🚪 Logout</button>
         </div>
       </div>
@@ -1111,17 +1112,39 @@
       if (!silent) showBanner('info', 'You have been signed out cleanly.');
     }
 
-    async function loadPortalPublicLeaderboard() {
+    let portalSelectedGameId = 'taar-kata-ektara';
+    window.switchPortalLeaderboardGame = function(gid) {
+      portalSelectedGameId = gid || 'taar-kata-ektara';
+      loadPortalPublicLeaderboard(portalSelectedGameId);
+    };
+
+    async function loadPortalPublicLeaderboard(targetGid) {
       if (!activeMemberSession || !activeMemberSession.username) return;
+      if (targetGid) portalSelectedGameId = targetGid;
       const sec = document.getElementById('portal-leaderboard-section');
       const rowsEl = document.getElementById('portal-lb-rows');
       const cntEl = document.getElementById('portal-lb-count');
       if (!sec || !rowsEl) return;
       sec.style.display = 'block';
+      let swBar = document.getElementById('portal-lb-game-switcher');
+      if (!swBar) {
+        swBar = document.createElement('div');
+        swBar.id = 'portal-lb-game-switcher';
+        swBar.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px 0;';
+        rowsEl.parentNode.insertBefore(swBar, rowsEl);
+      }
+      swBar.innerHTML = [
+        ['taar-kata-ektara', '🌙 Taar Kata Ektara (v1.0.0)'],
+        ['daakbaksher-gaan', '📮 DaakBaksher Gaan (v8.0.0)']
+      ].map(([gid, lbl]) => {
+        const act = portalSelectedGameId === gid;
+        return `<button type="button" onclick="switchPortalLeaderboardGame('${gid}')" style="padding:6px 12px;border-radius:8px;border:1.5px solid ${act ? 'var(--ink-ochre)' : 'var(--border-subtle)'};background:${act ? 'var(--saul-crimson)' : '#0E0F12'};color:#fff;font-size:12px;font-weight:700;cursor:pointer;">${lbl}</button>`;
+      }).join('');
+
       cntEl.textContent = 'Syncing...';
       rowsEl.innerHTML = '<div style="padding:14px;text-align:center;color:var(--ink-ochre);font-size:12.5px;">⏳ Loading live Official Leaderboard...</div>';
       try {
-        const url = `${USERS_CLOUD_WEBHOOK_URL}?action=leaderboard&game_id=daakbaksher-gaan&username=${encodeURIComponent(activeMemberSession.username)}`;
+        const url = `${USERS_CLOUD_WEBHOOK_URL}?action=leaderboard&game_id=${encodeURIComponent(portalSelectedGameId)}&username=${encodeURIComponent(activeMemberSession.username)}`;
         const resp = await fetch(url);
         const data = await resp.json().catch(() => null);
         const rows = (data && Array.isArray(data.leaderboard)) ? data.leaderboard : [];
