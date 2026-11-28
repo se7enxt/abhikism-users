@@ -629,7 +629,7 @@
 
   <main>
     <div class="portal-hero">
-      <span class="hero-kicker">🛡️ Member Accounts &amp; Zero-PII Privacy • v8.1.0</span>
+      <span class="hero-kicker">🛡️ Member Accounts &amp; Zero-PII Privacy • v8.2.0</span>
       <h1>Your #ABHIKISM Member Portal</h1>
       <p>Create an account or sign in with your username and email — even before playing your first game. Browse the Official Leaderboard, receive alerts on new #ABHIKISM games, and manage or delete your own gameplay records anytime.</p>
       <div class="trust-strip">
@@ -1134,8 +1134,8 @@
         rowsEl.parentNode.insertBefore(swBar, rowsEl);
       }
       swBar.innerHTML = [
-        ['taar-kata-ektara', '🌙 Taar Kata Ektara (v1.1.0)'],
-        ['daakbaksher-gaan', '📮 DaakBaksher Gaan (v8.1.0)']
+        ['taar-kata-ektara', '🌙 Taar Kata Ektara (v1.2.0)'],
+        ['daakbaksher-gaan', '📮 DaakBaksher Gaan (v8.2.0)']
       ].map(([gid, lbl]) => {
         const act = portalSelectedGameId === gid;
         return `<button type="button" onclick="switchPortalLeaderboardGame('${gid}')" style="padding:6px 12px;border-radius:8px;border:1.5px solid ${act ? 'var(--ink-ochre)' : 'var(--border-subtle)'};background:${act ? 'var(--saul-crimson)' : '#0E0F12'};color:#fff;font-size:12px;font-weight:700;cursor:pointer;">${lbl}</button>`;
