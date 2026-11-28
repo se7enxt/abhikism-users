@@ -629,7 +629,7 @@
 
   <main>
     <div class="portal-hero">
-      <span class="hero-kicker">🛡️ Member Accounts &amp; Zero-PII Privacy • v8.0.0</span>
+      <span class="hero-kicker">🛡️ Member Accounts &amp; Zero-PII Privacy • v8.1.0</span>
       <h1>Your #ABHIKISM Member Portal</h1>
       <p>Create an account or sign in with your username and email — even before playing your first game. Browse the Official Leaderboard, receive alerts on new #ABHIKISM games, and manage or delete your own gameplay records anytime.</p>
       <div class="trust-strip">
@@ -1134,8 +1134,8 @@
         rowsEl.parentNode.insertBefore(swBar, rowsEl);
       }
       swBar.innerHTML = [
-        ['taar-kata-ektara', '🌙 Taar Kata Ektara (v1.0.0)'],
-        ['daakbaksher-gaan', '📮 DaakBaksher Gaan (v8.0.0)']
+        ['taar-kata-ektara', '🌙 Taar Kata Ektara (v1.1.0)'],
+        ['daakbaksher-gaan', '📮 DaakBaksher Gaan (v8.1.0)']
       ].map(([gid, lbl]) => {
         const act = portalSelectedGameId === gid;
         return `<button type="button" onclick="switchPortalLeaderboardGame('${gid}')" style="padding:6px 12px;border-radius:8px;border:1.5px solid ${act ? 'var(--ink-ochre)' : 'var(--border-subtle)'};background:${act ? 'var(--saul-crimson)' : '#0E0F12'};color:#fff;font-size:12px;font-weight:700;cursor:pointer;">${lbl}</button>`;
@@ -1165,7 +1165,7 @@
                 <span style="color:var(--ink-muted);font-size:12px;">${socialStr}</span>
               </div>
               <div class="lb-tags">
-                <span class="lb-tag">${escapeHtml(r.game_version || 'v8.0.0')}</span>
+                <span class="lb-tag">${escapeHtml(r.game_version || 'v8.1.0')}</span>
                 <span class="lb-tag">Lv ${Number(r.level) || 1}/5</span>
                 <span class="lb-tag">⏱️ ${escapeHtml(r.completion_time_formatted || '00:00.0')}</span>
                 <span class="lb-tag score">${Number(r.score) || 0} PTS</span>
@@ -1333,7 +1333,7 @@
             <div class="meta-item"><div class="meta-label">Score &amp; Level</div><div class="meta-value">${escapeHtml(String(rec.score || 0))} PTS (Lv ${escapeHtml(String(rec.level || 1))})</div></div>
             <div class="meta-item"><div class="meta-label">Completion Time</div><div class="meta-value">${escapeHtml(rec.completion_time_formatted || '00:00.0')}</div></div>
             <div class="meta-item"><div class="meta-label">Words Collected</div><div class="meta-value">${escapeHtml(String(rec.words_collected || 0))}/${escapeHtml(String(rec.target_words || 5))}</div></div>
-            <div class="meta-item"><div class="meta-label">Game Version</div><div class="meta-value">${escapeHtml(rec.game_version || 'v8.0.0')}</div></div>
+            <div class="meta-item"><div class="meta-label">Game Version</div><div class="meta-value">${escapeHtml(rec.game_version || 'v8.1.0')}</div></div>
             <div class="meta-item"><div class="meta-label">Account / Player</div><div class="meta-value">@${escapeHtml(String(rec.username || 'guest').replace(/^@+/, ''))}</div></div>
           </div>
           <div class="voluntary-details">
