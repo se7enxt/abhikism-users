@@ -665,6 +665,19 @@
           <button type="button" class="btn-submit secondary" onclick="handleMemberLogout()" style="padding:7px 13px;font-size:12.5px;">🚪 Logout</button>
         </div>
       </div>
+      <div id="member-global-points-panel" style="margin-top:12px;padding:12px;border-radius:8px;border:1px solid var(--border-subtle);background:rgba(14,15,18,0.72);display:none;">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px;">
+          <div>
+            <div style="font-size:11.5px;color:var(--ink-muted);">Global Arcade Points (Best-Run Sum across all games)</div>
+            <div id="member-global-total" style="font-family:'JetBrains Mono',monospace;font-size:20px;font-weight:700;color:var(--ink-ochre);">0 PTS</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:11.5px;color:var(--ink-muted);">Credits Balance</div>
+            <div id="member-credits-balance" style="font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:700;color:var(--ink-cream);">0 (Rewards coming soon)</div>
+          </div>
+        </div>
+        <div id="member-points-by-game" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"></div>
+      </div>
       <div class="member-meta-strip">
         <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;">
           <input type="checkbox" id="member-updates-toggle" checked onchange="handleToggleUpdatesOptIn(this.checked)" style="accent-color:var(--neon-lime);">
@@ -1059,6 +1072,39 @@
       if (tog) tog.checked = profile.updates_opt_in !== false;
     }
 
+    function renderMemberGlobalPoints(globalProfile, records) {
+      const panel = document.getElementById('member-global-points-panel');
+      const totEl = document.getElementById('member-global-total');
+      const credEl = document.getElementById('member-credits-balance');
+      const chipsEl = document.getElementById('member-points-by-game');
+      if (!panel) return;
+      const byGame = Object.assign({}, (globalProfile && globalProfile.points_by_game) || {});
+      // Transparent fallback: compute Best-Run Sum from active records if backend hasn't created profile yet
+      (Array.isArray(records) ? records : []).forEach(rec => {
+        const gid = String(rec.game_id || 'daakbaksher-gaan').trim().toLowerCase();
+        const sc = Math.round(Math.max(0, Number(rec.score || 0) || 0));
+        if (sc > Number(byGame[gid] || 0)) byGame[gid] = sc;
+      });
+      const total = Object.keys(byGame).reduce((s, k) => s + Math.round(Number(byGame[k] || 0) || 0), 0);
+      const credits = Math.round(Number((globalProfile && globalProfile.credits_balance) || 0) || 0);
+      const labels = {
+        'taar-kata-ektara': 'Taar Kata Ektara',
+        'daakbaksher-gaan': 'DaakBaksher Gaan',
+        'aar-ektu-kheli': 'Aar Ektu Kheli',
+        'ami-raja': 'Ami Raja',
+        'hey-bhoboghurey': 'Hey Bhoboghurey'
+      };
+      panel.style.display = 'block';
+      if (totEl) totEl.textContent = `${total.toLocaleString()} PTS`;
+      if (credEl) credEl.textContent = credits > 0 ? `${credits.toLocaleString()} CR` : '0 (Rewards coming soon)';
+      if (chipsEl) {
+        const entries = Object.keys(byGame).filter(k => Number(byGame[k] || 0) > 0);
+        chipsEl.innerHTML = entries.length > 0
+          ? entries.map(k => `<span class="lb-tag">${escapeHtml(labels[k] || k)}: ${Math.round(Number(byGame[k])).toLocaleString()} PTS</span>`).join('')
+          : '<span style="font-size:12px;color:var(--ink-muted);">Play any #ABHIKISM game while signed in to earn Global Points. Your progress auto-saves automatically.</span>';
+      }
+    }
+
     async function loadAuthenticatedMemberDashboard() {
       if (!activeMemberSession || !activeMemberSession.session_token) return;
       lastLookupSource = 'cloud_account';
@@ -1074,6 +1120,7 @@
       }
       renderMemberProfileBar(accData.profile || activeMemberSession);
       currentSearchRecords = Array.isArray(accData.records) ? accData.records : [];
+      renderMemberGlobalPoints(accData.global_profile || null, currentSearchRecords);
       renderRecords(currentSearchRecords, true);
       await loadPortalPublicLeaderboard();
     }
@@ -1112,9 +1159,9 @@
       if (!silent) showBanner('info', 'You have been signed out cleanly.');
     }
 
-    let portalSelectedGameId = 'taar-kata-ektara';
+    let portalSelectedGameId = 'global_points';
     window.switchPortalLeaderboardGame = function(gid) {
-      portalSelectedGameId = gid || 'taar-kata-ektara';
+      portalSelectedGameId = gid || 'global_points';
       loadPortalPublicLeaderboard(portalSelectedGameId);
     };
 
@@ -1134,29 +1181,78 @@
         rowsEl.parentNode.insertBefore(swBar, rowsEl);
       }
       swBar.innerHTML = [
-        ['taar-kata-ektara', '🌙 Taar Kata Ektara (v1.2.0)'],
-        ['daakbaksher-gaan', '📮 DaakBaksher Gaan (v8.2.0)']
+        ['global_points', 'Global Points (All Games)'],
+        ['taar-kata-ektara', 'Taar Kata Ektara (v2.1.0)'],
+        ['daakbaksher-gaan', 'DaakBaksher Gaan (v9.1.0)']
       ].map(([gid, lbl]) => {
         const act = portalSelectedGameId === gid;
         return `<button type="button" onclick="switchPortalLeaderboardGame('${gid}')" style="padding:6px 12px;border-radius:8px;border:1.5px solid ${act ? 'var(--ink-ochre)' : 'var(--border-subtle)'};background:${act ? 'var(--saul-crimson)' : '#0E0F12'};color:#fff;font-size:12px;font-weight:700;cursor:pointer;">${lbl}</button>`;
       }).join('');
 
       cntEl.textContent = 'Syncing...';
-      rowsEl.innerHTML = '<div style="padding:14px;text-align:center;color:var(--ink-ochre);font-size:12.5px;">⏳ Loading live Official Leaderboard...</div>';
+      rowsEl.innerHTML = '<div style="padding:14px;text-align:center;color:var(--ink-ochre);font-size:12.5px;">Loading live Official Leaderboard...</div>';
       try {
-        const url = `${USERS_CLOUD_WEBHOOK_URL}?action=leaderboard&game_id=${encodeURIComponent(portalSelectedGameId)}&username=${encodeURIComponent(activeMemberSession.username)}`;
+        const isGlobal = portalSelectedGameId === 'global_points';
+        const url = isGlobal
+          ? `${USERS_CLOUD_WEBHOOK_URL}?action=global_points_leaderboard&game_id=global_points&username=${encodeURIComponent(activeMemberSession.username)}`
+          : `${USERS_CLOUD_WEBHOOK_URL}?action=leaderboard&game_id=${encodeURIComponent(portalSelectedGameId)}&username=${encodeURIComponent(activeMemberSession.username)}`;
         const resp = await fetch(url);
-        const data = await resp.json().catch(() => null);
-        const rows = (data && Array.isArray(data.leaderboard)) ? data.leaderboard : [];
-        cntEl.textContent = `${rows.length} Verified Run${rows.length === 1 ? '' : 's'}`;
+        let data = await resp.json().catch(() => null);
+        let rows = (data && Array.isArray(data.leaderboard)) ? data.leaderboard : [];
+        if (isGlobal && (!data || data.action !== 'global_points_leaderboard')) {
+          const fb = await fetch(`${USERS_CLOUD_WEBHOOK_URL}?action=leaderboard&game_id=all&username=${encodeURIComponent(activeMemberSession.username)}`).then(r => r.json()).catch(() => null);
+          const map = {};
+          ((fb && fb.leaderboard) || []).forEach(r => {
+            const rawU = String(r.username || r.player_name || '').trim().replace(/^@+/, '');
+            if (!rawU) return;
+            const k = rawU.toLowerCase();
+            const g = String(r.game_id || 'daakbaksher-gaan').toLowerCase();
+            const s = Math.round(Number(r.score || 0) || 0);
+            if (!map[k]) map[k] = { username: rawU, points_by_game: {} };
+            if (s > Number(map[k].points_by_game[g] || 0)) map[k].points_by_game[g] = s;
+          });
+          rows = Object.keys(map).map(k => {
+            const pbg = map[k].points_by_game;
+            const tot = Object.keys(pbg).reduce((a, g) => a + pbg[g], 0);
+            return { username: map[k].username, total_global_points: tot, score: tot, points_by_game: pbg };
+          }).filter(x => x.total_global_points > 0).sort((a, b) => b.total_global_points - a.total_global_points);
+        }
+        cntEl.textContent = isGlobal
+          ? `${rows.length} Global Player${rows.length === 1 ? '' : 's'}`
+          : `${rows.length} Verified Run${rows.length === 1 ? '' : 's'}`;
         if (rows.length === 0) {
-          rowsEl.innerHTML = '<div style="padding:16px;text-align:center;color:var(--ink-muted);font-size:13px;">No completions posted yet — be the first champion on the board!</div>';
+          rowsEl.innerHTML = '<div style="padding:16px;text-align:center;color:var(--ink-muted);font-size:13px;">No completions posted yet. Be the first champion on the board.</div>';
+          return;
+        }
+        if (isGlobal) {
+          const labels = { 'taar-kata-ektara': 'Taar Kata Ektara', 'daakbaksher-gaan': 'DaakBaksher Gaan' };
+          rowsEl.innerHTML = rows.slice(0, 25).map((r, idx) => {
+            const rank = idx + 1;
+            const uname = r.username ? ('@' + String(r.username).replace(/^@+/, '')) : (r.player_name || '@player');
+            const tot = Math.round(Number(r.total_global_points != null ? r.total_global_points : (r.score || 0)) || 0);
+            const pbg = (r.points_by_game && typeof r.points_by_game === 'object') ? r.points_by_game : {};
+            const chips = Object.keys(pbg).filter(g => Number(pbg[g] || 0) > 0)
+              .map(g => `<span class="lb-tag">${escapeHtml(labels[g] || g)}: ${Math.round(Number(pbg[g])).toLocaleString()}</span>`)
+              .join('');
+            return `
+              <div class="lb-row ${rank <= 3 ? 'winner' : ''}">
+                <div>
+                  <strong style="color:var(--ink-ochre);font-family:'JetBrains Mono',monospace;margin-right:8px;">#${rank}</strong>
+                  <strong style="color:var(--ink-cream);">${escapeHtml(uname)}</strong>
+                </div>
+                <div class="lb-tags">
+                  ${chips}
+                  <span class="lb-tag score">${tot.toLocaleString()} PTS</span>
+                </div>
+              </div>
+            `;
+          }).join('');
           return;
         }
         rowsEl.innerHTML = rows.slice(0, 25).map((r, idx) => {
           const rank = idx + 1;
           const uname = r.username ? ('@' + String(r.username).replace(/^@+/, '')) : (r.player_name || '@player');
-          const socialStr = r.social_handle ? ` • ${escapeHtml(r.social_platform || 'Social')}: ${escapeHtml(r.social_handle)}` : '';
+          const socialStr = r.social_handle ? ` (${escapeHtml(r.social_platform || 'Social')}: ${escapeHtml(r.social_handle)})` : '';
           return `
             <div class="lb-row ${rank <= 3 ? 'winner' : ''}">
               <div>
@@ -1165,9 +1261,9 @@
                 <span style="color:var(--ink-muted);font-size:12px;">${socialStr}</span>
               </div>
               <div class="lb-tags">
-                <span class="lb-tag">${escapeHtml(r.game_version || 'v8.1.0')}</span>
+                <span class="lb-tag">${escapeHtml(r.game_version || 'v9.1.0')}</span>
                 <span class="lb-tag">Lv ${Number(r.level) || 1}/5</span>
-                <span class="lb-tag">⏱️ ${escapeHtml(r.completion_time_formatted || '00:00.0')}</span>
+                <span class="lb-tag">${escapeHtml(r.completion_time_formatted || '00:00.0')}</span>
                 <span class="lb-tag score">${Number(r.score) || 0} PTS</span>
               </div>
             </div>
