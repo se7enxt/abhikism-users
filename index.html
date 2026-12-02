@@ -592,6 +592,69 @@
     .btn-cancel { padding: 9px 15px; border-radius: 8px; border: 1.5px solid var(--border-subtle); background: var(--card-elevated); color: var(--ink-cream); font-weight: 700; cursor: pointer; }
     .btn-confirm-delete { padding: 9px 16px; border-radius: 8px; border: 1.5px solid var(--ink-cream); background: var(--saul-crimson); color: #FFFFFF; font-weight: 700; cursor: pointer; box-shadow: 3px 3px 0px #000000; }
 
+    .auth-mode-tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .auth-mode-tab {
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1.5px solid var(--border-subtle);
+      background: var(--card-elevated);
+      color: var(--ink-muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .auth-mode-tab.active {
+      background: var(--teal-primary);
+      border-color: var(--ink-cream);
+      color: #FFFFFF;
+    }
+    .portal-restore-box {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+      border-radius: 8px;
+      border: 1.5px solid var(--ink-ochre);
+      background: var(--card-elevated);
+      color: var(--ink-cream);
+      font-size: 13.5px;
+    }
+    .member-danger-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-subtle);
+      font-size: 12.5px;
+      color: var(--ink-muted);
+    }
+    .btn-account-delete-link {
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+      background: transparent;
+      color: var(--ink-muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-account-delete-link:hover,
+    .btn-account-delete-link:focus-visible {
+      border-color: var(--saul-crimson);
+      color: #FFD5D7;
+      outline: none;
+    }
+
     footer {
       border-top: 2px solid var(--border-subtle);
       background: rgba(14, 15, 18, 0.92);
@@ -629,21 +692,21 @@
 
   <main>
     <div class="portal-hero">
-      <span class="hero-kicker">🛡️ Member Accounts &amp; Zero-PII Privacy • v8.2.0</span>
+      <span class="hero-kicker">🛡️ Member Accounts &amp; Zero-PII Privacy • v9.1.2</span>
       <h1>Your #ABHIKISM Member Portal</h1>
-      <p>Create an account or sign in with your username and email — even before playing your first game. Browse the Official Leaderboard, receive alerts on new #ABHIKISM games, and manage or delete your own gameplay records anytime.</p>
+      <p>Sign in with your username or email — or create an account before playing your first game. Browse the Official Leaderboard, manage game-update alerts, and control or silently soft-delete your account anytime.</p>
       <div class="trust-strip">
         <div class="trust-pill">
-          <strong>🎮 NO CERTIFICATE NEEDED</strong>
-          Sign in with your @username, email &amp; password anytime — ready for DaakBaksher Gaan and all future games.
+          <strong>🎮 2-FIELD SIGN IN</strong>
+          Sign in with your @username or email + password anytime — works across DaakBaksher Gaan, Taar Kata Ektara, and all future games.
         </div>
         <div class="trust-pill">
           <strong>🚫 ZERO CROSS-USER PII</strong>
           Logged-in members only see public usernames, handles &amp; scores on the leaderboard — never anyone else's personal info.
         </div>
         <div class="trust-pill">
-          <strong>⚡ INSTANT DATA CONTROL</strong>
-          Review your own gameplay records, toggle game-update emails, or soft-delete any record in one click.
+          <strong>⚡ 25-HOUR DATA CONTROL</strong>
+          Review your gameplay records, toggle game-update emails, soft-delete any run, or request silent account deletion with a 25-hour restore window.
         </div>
       </div>
     </div>
@@ -668,12 +731,8 @@
       <div id="member-global-points-panel" style="margin-top:12px;padding:12px;border-radius:8px;border:1px solid var(--border-subtle);background:rgba(14,15,18,0.72);display:none;">
         <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px;">
           <div>
-            <div style="font-size:11.5px;color:var(--ink-muted);">Global Arcade Points (Best-Run Sum across all games)</div>
+            <div style="font-size:11.5px;color:var(--ink-muted);">Global Arcade Points (Best-Run Sum across live games)</div>
             <div id="member-global-total" style="font-family:'JetBrains Mono',monospace;font-size:20px;font-weight:700;color:var(--ink-ochre);">0 PTS</div>
-          </div>
-          <div style="text-align:right;">
-            <div style="font-size:11.5px;color:var(--ink-muted);">Credits Balance</div>
-            <div id="member-credits-balance" style="font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:700;color:var(--ink-cream);">0 (Rewards coming soon)</div>
           </div>
         </div>
         <div id="member-points-by-game" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"></div>
@@ -684,6 +743,10 @@
           <span>Email me about #ABHIKISM game updates &amp; upcoming game launches</span>
         </label>
         <span id="member-updates-status" style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--neon-lime);"></span>
+      </div>
+      <div class="member-danger-strip" id="member-account-deletion-row">
+        <span>Need to leave? You can request silent account deletion anytime (25-hour restore window before erasure).</span>
+        <button type="button" class="btn-account-delete-link" id="btn-open-delete-account" onclick="openDeleteAccountModal()">Request Account Deletion</button>
       </div>
     </section>
 
@@ -700,25 +763,30 @@
         </button>
       </div>
 
-      <!-- Mode 0 (DEFAULT): Member Login / Registration (Username + Mandatory Email + Password — NO Certificate ID needed!) -->
+      <!-- Mode 0 (DEFAULT): 2-Field Member Sign In (Username or Email + Password) & 3-Field Create Account -->
       <div id="tab-content-account" class="tab-content active">
-        <form id="form-account-lookup" onsubmit="event.preventDefault(); handleMemberAuth('login'); return false;">
+        <div class="auth-mode-tabs" role="tablist" aria-label="Account Mode">
+          <button type="button" class="auth-mode-tab active" id="portal-mode-login" onclick="setPortalAuthMode('login')">Sign In</button>
+          <button type="button" class="auth-mode-tab" id="portal-mode-register" onclick="setPortalAuthMode('register')">Create Account</button>
+        </div>
+        <div id="portal-restore-box" class="portal-restore-box" role="status" aria-live="polite"></div>
+        <form id="form-account-lookup" onsubmit="event.preventDefault(); handleMemberAuth(portalAuthMode); return false;">
           <input type="text" name="_hp_check" id="hp-account" style="display:none" tabindex="-1" autocomplete="off">
           <div class="form-grid-2">
             <div class="form-group">
-              <label class="form-label" for="lookup-username-input">Username *</label>
-              <input type="text" class="form-input" id="lookup-username-input" name="username" placeholder="e.g. listener_v8" required autocomplete="username">
+              <label class="form-label" for="lookup-username-input" id="lookup-username-label">Username or Email *</label>
+              <input type="text" class="form-input" id="lookup-username-input" name="username" placeholder="@username or you@example.com" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
             </div>
-            <div class="form-group">
+            <div class="form-group" id="lookup-email-group" style="display:none;">
               <label class="form-label" for="lookup-email-input">Email Address (Required) *</label>
-              <input type="email" class="form-input" id="lookup-email-input" name="email" placeholder="you@example.com" required autocomplete="email">
+              <input type="email" class="form-input" id="lookup-email-input" name="email" placeholder="you@example.com" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false">
             </div>
           </div>
           <div class="form-group">
             <label class="form-label" for="lookup-password-input">Password (Min 6 Characters) *</label>
-            <input type="password" class="form-input" id="lookup-password-input" name="password" placeholder="Create or enter your password" required autocomplete="current-password">
+            <input type="password" class="form-input" id="lookup-password-input" name="password" placeholder="Enter your password" required autocomplete="current-password">
           </div>
-          <label class="checkbox-row" for="lookup-updates-optin">
+          <label class="checkbox-row" for="lookup-updates-optin" id="lookup-optin-row" style="display:none;">
             <input type="checkbox" id="lookup-updates-optin" checked>
             <span>Keep me updated by email about new #ABHIKISM song games, level updates, and special drops. (Your email is kept strictly private and never shown to other players.)</span>
           </label>
@@ -726,11 +794,8 @@
             <button type="submit" class="btn-submit" id="btn-submit-account">
               <span>🔓 Sign In to Member Portal</span>
             </button>
-            <button type="button" class="btn-submit crimson" id="btn-register-account" onclick="handleMemberAuth('register')">
-              <span>✨ Create New Member Account</span>
-            </button>
           </div>
-          <div class="form-hint">One account works across users.abhikism.com, games.abhikism.com, and DaakBaksher Gaan — no gameplay or certificate required to join or view the leaderboard.</div>
+          <div class="form-hint">One account works across users.abhikism.com, games.abhikism.com, Taar Kata Ektara, and DaakBaksher Gaan. Sign in with either your @username or registered email.</div>
         </form>
       </div>
 
@@ -824,6 +889,36 @@
     </div>
   </div>
 
+  <!-- Silent 25-Hour Account Soft-Deletion Modal -->
+  <div id="delete-account-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="del-acct-title">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title" id="del-acct-title">Request Account Deletion</h3>
+      </div>
+      <div class="modal-body">
+        <p>You are requesting silent soft deletion for <span class="modal-cert-highlight" id="del-acct-username">@member</span>.</p>
+        <ul style="margin-left: 20px; margin-bottom: 14px; font-size: 13px; color: var(--ink-muted);">
+          <li>Immediately hides your profile, Global Points, and gameplay entries from all public leaderboards and signs you out.</li>
+          <li>Reserves your username and email for <strong style="color:var(--ink-cream);">25 hours</strong> — sign back in on users.abhikism.com or any game within 25 hours to restore everything in one click.</li>
+          <li>After 25 hours, your personal details and credentials are scrubbed and your username and email are released for reuse. Processed silently (no confirmation emails sent to you).</li>
+        </ul>
+        <div class="form-group">
+          <label class="form-label" for="delete-acct-password">Re-enter Current Password *</label>
+          <input type="password" class="form-input" id="delete-acct-password" placeholder="Enter your password to confirm" autocomplete="current-password">
+        </div>
+        <div class="form-group" style="margin-bottom: 6px;">
+          <label class="form-label" for="delete-acct-reason">Reason (Optional)</label>
+          <input type="text" class="form-input" id="delete-acct-reason" placeholder="Optional note (kept private)">
+        </div>
+        <div id="del-acct-error" style="display:none;color:#FFD5D7;font-size:12.5px;font-weight:700;margin-top:8px;"></div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-cancel" onclick="closeDeleteAccountModal()">Cancel</button>
+        <button type="button" class="btn-confirm-delete" id="btn-confirm-delete-account" onclick="executeAccountSoftDeletion()">Confirm Account Deletion</button>
+      </div>
+    </div>
+  </div>
+
   <footer>
     <div class="footer-stamp">#ABHIKISM PROTOCOL • USERS.ABHIKISM.COM</div>
     <div class="footer-links">
@@ -841,12 +936,44 @@
     const PORTAL_SESSION_STORAGE_KEY = 'abhikism_users_portal_session_v4';
 
     let activeQueryMode = 'account';
+    let portalAuthMode = 'login';
     let currentSearchIdent = '';
     let currentCloudUsername = '';
     let currentSearchRecords = [];
     let pendingDeletionCertId = '';
     let lastLookupSource = 'cloud_account';
     let activeMemberSession = null;
+
+    function setPortalAuthMode(mode) {
+      portalAuthMode = (mode === 'register') ? 'register' : 'login';
+      const isReg = portalAuthMode === 'register';
+      const tabL = document.getElementById('portal-mode-login');
+      const tabR = document.getElementById('portal-mode-register');
+      if (tabL) tabL.classList.toggle('active', !isReg);
+      if (tabR) tabR.classList.toggle('active', isReg);
+      const emGrp = document.getElementById('lookup-email-group');
+      const emInp = document.getElementById('lookup-email-input');
+      const optRow = document.getElementById('lookup-optin-row');
+      const uLbl = document.getElementById('lookup-username-label');
+      const uInp = document.getElementById('lookup-username-input');
+      const btn = document.getElementById('btn-submit-account');
+      if (emGrp) emGrp.style.display = isReg ? 'block' : 'none';
+      if (emInp) {
+        emInp.required = isReg;
+        if (!isReg) emInp.value = '';
+      }
+      if (optRow) optRow.style.display = isReg ? 'flex' : 'none';
+      if (uLbl) uLbl.textContent = isReg ? 'Username (3 to 32 chars) *' : 'Username or Email *';
+      if (uInp) uInp.placeholder = isReg ? 'e.g. listener_v8' : '@username or you@example.com';
+      if (btn) {
+        btn.classList.toggle('crimson', isReg);
+        const sp = btn.querySelector('span');
+        if (sp) sp.textContent = isReg ? '✨ Create New Member Account' : '🔓 Sign In to Member Portal';
+      }
+      const rb = document.getElementById('portal-restore-box');
+      if (rb) { rb.style.display = 'none'; rb.innerHTML = ''; }
+      hideBanner();
+    }
 
     function isLocalServerHost() {
       const h = (window.location.hostname || '').toLowerCase();
@@ -951,21 +1078,71 @@
       } catch (_) {}
     }
 
+    async function executePortalAccountRestore(restoreToken) {
+      const rb = document.getElementById('portal-restore-box');
+      hideBanner();
+      try {
+        const data = await postCloudJson({
+          action: 'user_account_restore',
+          restore_token: restoreToken,
+          source_origin: window.location.hostname || 'users.abhikism.com'
+        });
+        if (!data || !data.ok) {
+          if (rb) { rb.style.display = 'none'; rb.innerHTML = ''; }
+          showBanner('error', (data && (data.error || data.message)) || 'Unable to restore account. The 25-hour window may have expired.');
+          return;
+        }
+        if (rb) { rb.style.display = 'none'; rb.innerHTML = ''; }
+        activeMemberSession = {
+          username: data.username,
+          role: data.role || 'member',
+          email_masked: data.email_masked || '',
+          updates_opt_in: data.updates_opt_in !== false,
+          session_token: data.session_token
+        };
+        try {
+          const ser = JSON.stringify(activeMemberSession);
+          sessionStorage.setItem(PORTAL_SESSION_STORAGE_KEY, ser);
+          if (activeMemberSession.role !== 'admin') {
+            localStorage.setItem(PORTAL_SESSION_STORAGE_KEY, ser);
+          }
+        } catch (_) {}
+        document.getElementById('lookup-password-input').value = '';
+        await loadAuthenticatedMemberDashboard();
+        showBanner('success', data.message || `Welcome back @${activeMemberSession.username}! Your account and records have been restored.`);
+      } catch (_) {
+        showBanner('error', 'Network error restoring your account. Please retry.');
+      }
+    }
+
     async function handleMemberAuth(mode) {
       hideBanner();
-      const uname = (document.getElementById('lookup-username-input')?.value || '').trim().replace(/^@+/, '');
-      const email = (document.getElementById('lookup-email-input')?.value || '').trim().toLowerCase();
+      const rb = document.getElementById('portal-restore-box');
+      if (rb) { rb.style.display = 'none'; rb.innerHTML = ''; }
+      const rawIdent = (document.getElementById('lookup-username-input')?.value || '').trim();
+      const isEmailLogin = (mode === 'login') && isValidEmail(rawIdent);
+      const uname = isEmailLogin ? rawIdent.toLowerCase() : rawIdent.replace(/^@+/, '');
+      const email = (mode === 'register')
+        ? (document.getElementById('lookup-email-input')?.value || '').trim().toLowerCase()
+        : '';
       const password = document.getElementById('lookup-password-input')?.value || '';
       const updatesOptIn = Boolean(document.getElementById('lookup-updates-optin')?.checked);
       const hpCheck = (document.getElementById('hp-account')?.value || '').trim();
 
-      if (!/^[A-Za-z0-9_.-]{3,32}$/.test(uname)) {
-        showBanner('error', 'Username must be 3–32 characters (letters, numbers, _, ., or -).');
-        return;
-      }
-      if (!isValidEmail(email)) {
-        showBanner('error', 'Please enter a valid email address so we can notify you about #ABHIKISM game updates and new releases.');
-        return;
+      if (mode === 'register') {
+        if (!/^[A-Za-z0-9_.-]{3,32}$/.test(uname)) {
+          showBanner('error', 'Username must be 3–32 characters (letters, numbers, _, ., or -).');
+          return;
+        }
+        if (!isValidEmail(email)) {
+          showBanner('error', 'Please enter a valid email address to create your account.');
+          return;
+        }
+      } else {
+        if (!isEmailLogin && !/^[A-Za-z0-9_.-]{3,32}$/.test(uname)) {
+          showBanner('error', 'Enter a valid @username (3–32 characters) or registered email address.');
+          return;
+        }
       }
       if (password.length < 6) {
         showBanner('error', 'Password must be at least 6 characters long.');
@@ -973,9 +1150,7 @@
       }
 
       const btnLogin = document.getElementById('btn-submit-account');
-      const btnReg = document.getElementById('btn-register-account');
       btnLogin.disabled = true;
-      btnReg.disabled = true;
       btnLogin.querySelector('span').textContent = mode === 'register' ? 'Creating Account...' : 'Signing In...';
 
       try {
@@ -984,27 +1159,27 @@
           const authResp = await fetch('/api/game-auth', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: mode, username: uname, email, password, updates_opt_in: updatesOptIn })
+            body: JSON.stringify({ action: mode, identifier: uname, username: uname, email, password, updates_opt_in: updatesOptIn })
           });
           const authData = await authResp.json().catch(() => null);
           if (authData && authData.ok) {
             activeMemberSession = {
               username: authData.username || uname,
               role: authData.role || 'member',
-              email_masked: email,
+              email_masked: authData.email_masked || email,
               session_token: authData.session_token || '',
               local_only: true
             };
             const lkpResp = await fetch('/api/user-portal/lookup', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ identifier: uname, query_mode: 'account', password, _hp_check: hpCheck })
+              body: JSON.stringify({ identifier: activeMemberSession.username, query_mode: 'account', password, _hp_check: hpCheck })
             });
             const lkpData = await lkpResp.json().catch(() => ({ records: [] }));
             lastLookupSource = 'server';
-            currentSearchIdent = uname;
+            currentSearchIdent = activeMemberSession.username;
             currentSearchRecords = lkpData.records || [];
-            renderMemberProfileBar({ username: activeMemberSession.username, email, updates_opt_in: updatesOptIn });
+            renderMemberProfileBar({ username: activeMemberSession.username, role: activeMemberSession.role, email: activeMemberSession.email_masked, updates_opt_in: updatesOptIn });
             renderRecords(currentSearchRecords, true);
             showBanner('success', `Signed in as @${activeMemberSession.username}.`);
             return;
@@ -1014,9 +1189,10 @@
           }
         }
 
-        // Live Cloud Auth via Apps Script v4.0
+        // Live Cloud Auth via Apps Script v5.1 (2-field Username-or-Email + 25h Restore)
         const data = await postCloudJson({
           action: mode === 'register' ? 'auth_register' : 'auth_login',
+          identifier: uname,
           username: uname,
           email: email,
           password: password,
@@ -1024,6 +1200,26 @@
           source_origin: window.location.hostname || 'users.abhikism.com',
           _hp_check: hpCheck
         });
+
+        if (data && data.status === 'PENDING_DELETE' && data.can_restore && data.restore_token && rb) {
+          const hrs = data.hours_remaining ? `~${data.hours_remaining}h left` : 'within 25h window';
+          const dispU = '@' + String(data.username || uname).replace(/^@+/, '');
+          rb.style.display = 'flex';
+          rb.innerHTML = `
+            <div>Account <strong style="color:var(--ink-ochre);">${escapeHtml(dispU)}</strong> is scheduled for silent erasure (${escapeHtml(hrs)}). You can cancel deletion and recover all your points and gameplay records right now.</div>
+            <div><button type="button" class="btn-submit" id="btn-portal-restore-account">Restore My Account</button></div>
+          `;
+          try { rb.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
+          const rstBtn = document.getElementById('btn-portal-restore-account');
+          if (rstBtn) {
+            rstBtn.onclick = () => {
+              rstBtn.disabled = true;
+              rstBtn.textContent = 'Restoring Account...';
+              executePortalAccountRestore(data.restore_token);
+            };
+          }
+          return;
+        }
 
         if (!data || !data.ok) {
           showBanner('error', (data && (data.error || data.message)) ? (data.error || data.message) : 'Unable to authenticate right now. Please try again.');
@@ -1055,8 +1251,7 @@
         showBanner('error', 'Network error reaching the #ABHIKISM cloud auth endpoint. Please retry.');
       } finally {
         btnLogin.disabled = false;
-        btnReg.disabled = false;
-        btnLogin.querySelector('span').textContent = '🔓 Sign In to Member Portal';
+        btnLogin.querySelector('span').textContent = portalAuthMode === 'register' ? '✨ Create New Member Account' : '🔓 Sign In to Member Portal';
       }
     }
 
@@ -1066,39 +1261,37 @@
       if (!bar) return;
       bar.style.display = 'block';
       if (card) card.style.display = 'none';
-      document.getElementById('member-profile-username').textContent = '@' + String(profile.username || '').replace(/^@+/, '');
+      const cleanU = String(profile.username || '').replace(/^@+/, '');
+      document.getElementById('member-profile-username').textContent = '@' + cleanU;
       document.getElementById('member-profile-email').textContent = profile.email || profile.email_masked || 'Verified on file';
       const tog = document.getElementById('member-updates-toggle');
       if (tog) tog.checked = profile.updates_opt_in !== false;
+      const isAdm = String(profile.role || (activeMemberSession && activeMemberSession.role) || '').toLowerCase() === 'admin' || cleanU.toLowerCase() === 'admin';
+      const delRow = document.getElementById('member-account-deletion-row');
+      if (delRow) delRow.style.display = isAdm ? 'none' : 'flex';
     }
 
     function renderMemberGlobalPoints(globalProfile, records) {
       const panel = document.getElementById('member-global-points-panel');
       const totEl = document.getElementById('member-global-total');
-      const credEl = document.getElementById('member-credits-balance');
       const chipsEl = document.getElementById('member-points-by-game');
       if (!panel) return;
       const byGame = Object.assign({}, (globalProfile && globalProfile.points_by_game) || {});
-      // Transparent fallback: compute Best-Run Sum from active records if backend hasn't created profile yet
       (Array.isArray(records) ? records : []).forEach(rec => {
         const gid = String(rec.game_id || 'daakbaksher-gaan').trim().toLowerCase();
         const sc = Math.round(Math.max(0, Number(rec.score || 0) || 0));
         if (sc > Number(byGame[gid] || 0)) byGame[gid] = sc;
       });
-      const total = Object.keys(byGame).reduce((s, k) => s + Math.round(Number(byGame[k] || 0) || 0), 0);
-      const credits = Math.round(Number((globalProfile && globalProfile.credits_balance) || 0) || 0);
+      const liveIds = ['taar-kata-ektara', 'daakbaksher-gaan'];
+      const total = liveIds.reduce((s, k) => s + Math.round(Number(byGame[k] || 0) || 0), 0);
       const labels = {
         'taar-kata-ektara': 'Taar Kata Ektara',
-        'daakbaksher-gaan': 'DaakBaksher Gaan',
-        'aar-ektu-kheli': 'Aar Ektu Kheli',
-        'ami-raja': 'Ami Raja',
-        'hey-bhoboghurey': 'Hey Bhoboghurey'
+        'daakbaksher-gaan': 'DaakBaksher Gaan'
       };
       panel.style.display = 'block';
       if (totEl) totEl.textContent = `${total.toLocaleString()} PTS`;
-      if (credEl) credEl.textContent = credits > 0 ? `${credits.toLocaleString()} CR` : '0 (Rewards coming soon)';
       if (chipsEl) {
-        const entries = Object.keys(byGame).filter(k => Number(byGame[k] || 0) > 0);
+        const entries = liveIds.filter(k => Number(byGame[k] || 0) > 0);
         chipsEl.innerHTML = entries.length > 0
           ? entries.map(k => `<span class="lb-tag">${escapeHtml(labels[k] || k)}: ${Math.round(Number(byGame[k])).toLocaleString()} PTS</span>`).join('')
           : '<span style="font-size:12px;color:var(--ink-muted);">Play any #ABHIKISM game while signed in to earn Global Points. Your progress auto-saves automatically.</span>';
@@ -1182,8 +1375,8 @@
       }
       swBar.innerHTML = [
         ['global_points', 'Global Points (All Games)'],
-        ['taar-kata-ektara', 'Taar Kata Ektara (v2.1.0)'],
-        ['daakbaksher-gaan', 'DaakBaksher Gaan (v9.1.0)']
+        ['taar-kata-ektara', 'Taar Kata Ektara (v2.1.2)'],
+        ['daakbaksher-gaan', 'DaakBaksher Gaan (v9.1.2)']
       ].map(([gid, lbl]) => {
         const act = portalSelectedGameId === gid;
         return `<button type="button" onclick="switchPortalLeaderboardGame('${gid}')" style="padding:6px 12px;border-radius:8px;border:1.5px solid ${act ? 'var(--ink-ochre)' : 'var(--border-subtle)'};background:${act ? 'var(--saul-crimson)' : '#0E0F12'};color:#fff;font-size:12px;font-weight:700;cursor:pointer;">${lbl}</button>`;
@@ -1463,6 +1656,78 @@
     function closeDeleteModal() {
       pendingDeletionCertId = '';
       document.getElementById('delete-modal').style.display = 'none';
+    }
+
+    function openDeleteAccountModal() {
+      if (!activeMemberSession || !activeMemberSession.username) return;
+      const cleanU = String(activeMemberSession.username).replace(/^@+/, '');
+      document.getElementById('del-acct-username').textContent = '@' + cleanU;
+      const pwEl = document.getElementById('delete-acct-password');
+      const rsEl = document.getElementById('delete-acct-reason');
+      const errEl = document.getElementById('del-acct-error');
+      if (pwEl) pwEl.value = '';
+      if (rsEl) rsEl.value = '';
+      if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+      document.getElementById('delete-account-modal').style.display = 'flex';
+      if (pwEl) setTimeout(() => { try { pwEl.focus(); } catch (_) {} }, 50);
+    }
+
+    function closeDeleteAccountModal() {
+      const pwEl = document.getElementById('delete-acct-password');
+      if (pwEl) pwEl.value = '';
+      document.getElementById('delete-account-modal').style.display = 'none';
+    }
+
+    async function executeAccountSoftDeletion() {
+      if (!activeMemberSession || !activeMemberSession.session_token) return;
+      const pw = (document.getElementById('delete-acct-password')?.value || '');
+      const reason = (document.getElementById('delete-acct-reason')?.value || '').trim();
+      const errEl = document.getElementById('del-acct-error');
+      const btn = document.getElementById('btn-confirm-delete-account');
+      if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+      if (!pw || pw.length < 6) {
+        if (errEl) { errEl.style.display = 'block'; errEl.textContent = 'Please enter your current password (min 6 characters) to confirm.'; }
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = 'Processing...';
+      try {
+        const userKey = String(activeMemberSession.username || '').trim().toLowerCase().replace(/^@+/, '');
+        const data = await postCloudJson({
+          action: 'user_account_soft_delete',
+          session_token: activeMemberSession.session_token,
+          password: pw,
+          confirmation: true,
+          reason: reason || 'User requested silent soft deletion via users.abhikism.com'
+        });
+        if (data && data.ok) {
+          closeDeleteAccountModal();
+          try {
+            sessionStorage.removeItem(PORTAL_SESSION_STORAGE_KEY);
+            localStorage.removeItem(PORTAL_SESSION_STORAGE_KEY);
+            localStorage.removeItem('abhikism_dbg_active_session');
+            if (userKey) localStorage.removeItem('abhikism_v5_global_profile_' + userKey);
+          } catch (_) {}
+          activeMemberSession = null;
+          document.getElementById('member-profile-bar').style.display = 'none';
+          document.getElementById('auth-search-card').style.display = 'block';
+          document.getElementById('results-section').style.display = 'none';
+          document.getElementById('empty-state').style.display = 'none';
+          document.getElementById('portal-leaderboard-section').style.display = 'none';
+          setPortalAuthMode('login');
+          showBanner('info', data.message || 'Your account deletion request has been scheduled (25-hour restore window). Your profile and scores have been removed from public leaderboards.');
+        } else {
+          if (errEl) {
+            errEl.style.display = 'block';
+            errEl.textContent = (data && (data.error || data.message)) || 'Unable to process account deletion request.';
+          }
+        }
+      } catch (_) {
+        if (errEl) { errEl.style.display = 'block'; errEl.textContent = 'Network error communicating with account service. Please retry.'; }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Confirm Account Deletion';
+      }
     }
 
     async function executeSoftDeletion() {
