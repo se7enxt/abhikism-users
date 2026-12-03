@@ -695,7 +695,74 @@
     }
     @media (prefers-reduced-motion: reduce) {
       .portal-wait-dots span { animation: none; opacity: 0.8; }
+      .abk-skel { animation: none !important; opacity: 0.55; }
     }
+
+    .portal-sync-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid rgba(229, 207, 152, 0.45);
+      background: rgba(14, 15, 18, 0.78);
+      color: var(--ink-ochre);
+      margin-top: 6px;
+    }
+    .portal-sync-pill.synced {
+      border-color: rgba(0, 135, 121, 0.6);
+      color: #8CF5E7;
+    }
+    .portal-sync-pill.error {
+      border-color: rgba(199, 36, 43, 0.7);
+      color: #FFD5D7;
+    }
+    .portal-sync-retry-btn {
+      background: var(--saul-crimson);
+      color: #F9F5EB;
+      border: none;
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .abk-skel {
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(90deg, rgba(255,255,255,0.06) 0%, rgba(229,207,152,0.16) 50%, rgba(255,255,255,0.06) 100%);
+      background-size: 200% 100%;
+      animation: abkPortalShimmer 1.35s ease-in-out infinite;
+      border-radius: 6px;
+    }
+    @keyframes abkPortalShimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    .abk-skel-card {
+      border: 1.5px solid var(--border-subtle);
+      background: var(--card-elevated);
+      border-radius: 12px;
+      padding: 18px;
+      display: grid;
+      gap: 12px;
+    }
+    .abk-skel-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 11px 14px;
+      border: 1px solid var(--border-subtle);
+      background: rgba(14, 15, 18, 0.75);
+      border-radius: 9px;
+    }
+    .abk-skel-line { height: 12px; display: inline-block; }
+    .abk-skel-pill { height: 22px; width: 88px; display: inline-block; border-radius: 999px; }
 
     footer {
       border-top: 2px solid var(--border-subtle);
@@ -763,6 +830,7 @@
           <div style="font-size:12px;color:var(--ink-muted);margin-top:2px;">
             Email: <code id="member-profile-email" style="color:var(--ink-ochre);">—</code>
           </div>
+          <div id="member-cloud-sync-pill" class="portal-sync-pill" role="status" aria-live="polite" style="display:none;"></div>
         </div>
         <div class="btn-row">
           <a href="https://games.abhikism.com/taar-kata-ektara/" class="btn-submit crimson" style="padding:7px 13px;font-size:12.5px;">🌙 Play Taar Kata Ektara</a>
@@ -992,6 +1060,7 @@
   <script>
     const USERS_CLOUD_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbwETZpwdI0c7xguhbsMv27F-86LKlXi9xnH4WtC1WLROeUCzqhV_2ONZtIrU0lXWA_1Xw/exec";
     const PORTAL_SESSION_STORAGE_KEY = 'abhikism_users_portal_session_v4';
+    const PORTAL_DASH_CACHE_PREFIX = 'abhikism_portal_dash_cache_v1_';
 
     let activeQueryMode = 'account';
     let portalAuthMode = 'login';
@@ -1048,9 +1117,9 @@
         const hasSaved = Boolean(sessionStorage.getItem(PORTAL_SESSION_STORAGE_KEY) || localStorage.getItem(PORTAL_SESSION_STORAGE_KEY));
         if (hasHashSso || hasSaved) {
           const authCard = document.getElementById('auth-search-card');
-          const restCard = document.getElementById('portal-session-restoring-card');
+          const memberBar = document.getElementById('member-profile-bar');
           if (authCard) authCard.style.display = 'none';
-          if (restCard) restCard.style.display = 'block';
+          if (memberBar) memberBar.style.display = 'block';
         }
       } catch (_) {}
     })();
@@ -1133,36 +1202,163 @@
       }
     }
 
+    function getPortalCacheStorage(role) {
+      return String(role || '').toLowerCase() === 'admin' ? sessionStorage : localStorage;
+    }
+
+    function readPortalDashboardCache(username, role) {
+      try {
+        const key = PORTAL_DASH_CACHE_PREFIX + String(username || '').trim().toLowerCase().replace(/^@+/, '');
+        const raw = sessionStorage.getItem(key) || (String(role || '').toLowerCase() !== 'admin' ? localStorage.getItem(key) : null);
+        if (!raw) return null;
+        const obj = JSON.parse(raw);
+        return (obj && typeof obj === 'object') ? obj : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function writePortalDashboardCache(username, role, payload) {
+      try {
+        const key = PORTAL_DASH_CACHE_PREFIX + String(username || '').trim().toLowerCase().replace(/^@+/, '');
+        const store = getPortalCacheStorage(role);
+        store.setItem(key, JSON.stringify({
+          cached_at: Date.now(),
+          profile: payload.profile || null,
+          global_profile: payload.global_profile || null,
+          records: Array.isArray(payload.records) ? payload.records : [],
+          global_leaderboard: Array.isArray(payload.global_leaderboard) ? payload.global_leaderboard : null
+        }));
+      } catch (_) {}
+    }
+
+    function setMemberCloudSyncPill(state, secs) {
+      const el = document.getElementById('member-cloud-sync-pill');
+      if (!el) return;
+      el.className = 'portal-sync-pill';
+      if (state === 'syncing') {
+        el.style.display = 'inline-flex';
+        const secText = (typeof secs === 'number' && secs > 0) ? ` · ${secs}s` : '';
+        el.innerHTML = `Syncing live scores &amp; leaderboard (usually 3–6s${escapeHtml(secText)}) <span class="portal-wait-dots" aria-hidden="true"><span></span><span></span><span></span></span>`;
+      } else if (state === 'synced') {
+        el.style.display = 'inline-flex';
+        el.classList.add('synced');
+        el.textContent = 'Live Cloud Synced ✓';
+      } else if (state === 'error') {
+        el.style.display = 'inline-flex';
+        el.classList.add('error');
+        el.innerHTML = `Cloud sync timed out (showing saved view) <button type="button" class="portal-sync-retry-btn" onclick="retryPortalRestore()">Retry</button>`;
+      } else {
+        el.style.display = 'none';
+      }
+    }
+
+    function renderPortalLeaderboardSkeleton(rowsEl, cntEl, message) {
+      if (cntEl) cntEl.textContent = message || 'Syncing (3–6s)...';
+      if (!rowsEl) return;
+      const widths = ['44%', '38%', '50%', '36%', '46%'];
+      const skelRows = widths.map((w, i) => `
+        <div class="abk-skel-row" aria-hidden="true">
+          <div style="display:flex;align-items:center;gap:10px;flex:1;">
+            <span class="abk-skel abk-skel-line" style="width:28px;"></span>
+            <span class="abk-skel abk-skel-line" style="width:${w};"></span>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span class="abk-skel abk-skel-pill" style="width:94px;"></span>
+            <span class="abk-skel abk-skel-pill" style="width:68px;"></span>
+          </div>
+        </div>
+      `).join('');
+      rowsEl.innerHTML = `
+        <div style="padding:4px 0 10px;font-size:12.5px;color:var(--ink-ochre);" role="status" aria-live="polite">
+          Loading Official Leaderboard (usually 3–6s) <span class="portal-wait-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+        </div>
+        <div style="display:grid;gap:8px;">${skelRows}</div>
+      `;
+    }
+
+    function renderPortalSkeletonDashboard(sessionObj) {
+      const authCard = document.getElementById('auth-search-card');
+      const restCard = document.getElementById('portal-session-restoring-card');
+      if (authCard) authCard.style.display = 'none';
+      if (restCard) restCard.style.display = 'none';
+      renderMemberProfileBar(sessionObj);
+
+      const cached = readPortalDashboardCache(sessionObj.username, sessionObj.role);
+      const panel = document.getElementById('member-global-points-panel');
+      const totEl = document.getElementById('member-global-total');
+      const chipsEl = document.getElementById('member-points-by-game');
+      const resSec = document.getElementById('results-section');
+      const emptyEl = document.getElementById('empty-state');
+      const recCont = document.getElementById('records-container');
+      const badgeEl = document.getElementById('results-count-badge');
+      const lbSec = document.getElementById('portal-leaderboard-section');
+      const lbRows = document.getElementById('portal-lb-rows');
+      const lbCnt = document.getElementById('portal-lb-count');
+
+      if (cached && (cached.global_profile || (cached.records && cached.records.length))) {
+        renderMemberGlobalPoints(cached.global_profile || null, cached.records || []);
+        renderRecords(cached.records || [], true);
+        if (Array.isArray(cached.global_leaderboard)) {
+          loadPortalPublicLeaderboard('global_points', cached.global_leaderboard);
+        } else if (lbSec) {
+          lbSec.style.display = 'block';
+          ensurePortalLeaderboardSwitcher();
+          renderPortalLeaderboardSkeleton(lbRows, lbCnt, 'Syncing (3–6s)...');
+        }
+      } else {
+        if (panel) panel.style.display = 'block';
+        if (totEl) totEl.innerHTML = `<span class="abk-skel abk-skel-line" style="width:110px;height:22px;" aria-label="Loading Global Points"></span>`;
+        if (chipsEl) chipsEl.innerHTML = `<span class="abk-skel abk-skel-pill" style="width:130px;"></span><span class="abk-skel abk-skel-pill" style="width:146px;"></span>`;
+        if (emptyEl) emptyEl.style.display = 'none';
+        if (resSec) resSec.style.display = 'block';
+        if (badgeEl) badgeEl.textContent = 'Syncing cards...';
+        if (recCont) {
+          recCont.innerHTML = [1, 2].map(() => `
+            <div class="abk-skel-card" aria-hidden="true">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="abk-skel abk-skel-pill" style="width:140px;"></span>
+                <span class="abk-skel abk-skel-pill" style="width:74px;"></span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;">
+                <span class="abk-skel abk-skel-line" style="width:85%;"></span>
+                <span class="abk-skel abk-skel-line" style="width:75%;"></span>
+                <span class="abk-skel abk-skel-line" style="width:90%;"></span>
+              </div>
+            </div>
+          `).join('');
+        }
+        if (lbSec) {
+          lbSec.style.display = 'block';
+          ensurePortalLeaderboardSwitcher();
+          renderPortalLeaderboardSkeleton(lbRows, lbCnt, 'Syncing (3–6s)...');
+        }
+      }
+
+      stopPortalRestoreTimer();
+      const startedAt = Date.now();
+      setMemberCloudSyncPill('syncing', 0);
+      portalRestoreTimerId = setInterval(() => {
+        const secs = Math.floor((Date.now() - startedAt) / 1000);
+        setMemberCloudSyncPill('syncing', secs);
+      }, 500);
+    }
+
     function showPortalRestoringUi(usernameHint) {
+      if (usernameHint) {
+        renderPortalSkeletonDashboard({
+          username: String(usernameHint).trim().replace(/^@+/, ''),
+          email_masked: activeMemberSession ? activeMemberSession.email_masked : '',
+          role: activeMemberSession ? activeMemberSession.role : 'member'
+        });
+        return;
+      }
       const restCard = document.getElementById('portal-session-restoring-card');
       const authCard = document.getElementById('auth-search-card');
-      const titleEl = document.getElementById('portal-restoring-title');
-      const subEl = document.getElementById('portal-restoring-sub');
-      const timerEl = document.getElementById('portal-restoring-timer');
       const retryBtn = document.getElementById('btn-portal-retry-restore');
       if (authCard) authCard.style.display = 'none';
       if (restCard) restCard.style.display = 'block';
       if (retryBtn) retryBtn.style.display = 'none';
-      if (titleEl) {
-        const cleanU = String(usernameHint || '').trim().replace(/^@+/, '');
-        titleEl.innerHTML = cleanU
-          ? `Restoring @${escapeHtml(cleanU)} <span class="portal-wait-dots" aria-hidden="true"><span></span><span></span><span></span></span>`
-          : `Restoring Your Member Portal <span class="portal-wait-dots" aria-hidden="true"><span></span><span></span><span></span></span>`;
-      }
-      if (subEl) {
-        subEl.textContent = 'Syncing your signed-in profile, Global Points, and Official Leaderboard (usually 3–6 seconds)…';
-      }
-      stopPortalRestoreTimer();
-      const startedAt = Date.now();
-      if (timerEl) timerEl.textContent = 'Connecting to cloud ledger… (0s)';
-      portalRestoreTimerId = setInterval(() => {
-        const secs = Math.floor((Date.now() - startedAt) / 1000);
-        if (timerEl) {
-          timerEl.textContent = secs >= 6
-            ? `Waiting for Google Sheets cloud response… (${secs}s)`
-            : `Syncing live scores & session… (${secs}s)`;
-        }
-      }, 500);
     }
 
     function hidePortalRestoringUi() {
@@ -1172,6 +1368,14 @@
     }
 
     window.cancelPortalRestoreAndShowLogin = function() {
+      try {
+        if (activeMemberSession && activeMemberSession.username) {
+          const ck = PORTAL_DASH_CACHE_PREFIX + String(activeMemberSession.username).trim().toLowerCase().replace(/^@+/, '');
+          sessionStorage.removeItem(ck);
+          localStorage.removeItem(ck);
+        }
+      } catch (_) {}
+      setMemberCloudSyncPill('none');
       portalRestoreCancelled = true;
       hidePortalRestoringUi();
       const authCard = document.getElementById('auth-search-card');
@@ -1236,13 +1440,13 @@
           if (authCard) authCard.style.display = 'block';
           return;
         }
-        showPortalRestoringUi(parsed.username);
         activeMemberSession = {
           username: String(parsed.username).replace(/^@+/, ''),
           role: parsed.role || 'member',
           email_masked: parsed.email_masked || '',
           session_token: parsed.session_token
         };
+        showPortalRestoringUi(activeMemberSession.username);
         const loaded = await loadAuthenticatedMemberDashboard({ singleShotRestore: true });
         if (portalRestoreCancelled) return;
         if (!loaded) {
@@ -1252,10 +1456,8 @@
       } catch (_) {
         if (!portalRestoreCancelled) {
           stopPortalRestoreTimer();
-          const subEl = document.getElementById('portal-restoring-sub');
-          const retryBtn = document.getElementById('btn-portal-retry-restore');
-          if (subEl) subEl.textContent = 'Cloud sync timed out or encountered a network hiccup. Your saved session is still intact.';
-          if (retryBtn) retryBtn.style.display = 'inline-block';
+          setMemberCloudSyncPill('error');
+          showBanner('info', 'Cloud sync timed out or encountered a temporary network issue. Your signed-in session is still saved — tap Retry anytime.');
         }
       }
     }
@@ -1371,7 +1573,7 @@
           }
         }
 
-        // Live Cloud Auth via Apps Script v5.1 (2-field Username-or-Email + 25h Restore)
+        // Live Cloud Auth via Apps Script v5.2 (2-field Login + 1-shot Dashboard Bundle)
         const data = await postCloudJson({
           action: mode === 'register' ? 'auth_register' : 'auth_login',
           identifier: uname,
@@ -1379,6 +1581,8 @@
           email: email,
           password: password,
           updates_opt_in: updatesOptIn,
+          include_dashboard: true,
+          include_leaderboard: true,
           source_origin: window.location.hostname || 'users.abhikism.com',
           _hp_check: hpCheck
         });
@@ -1424,7 +1628,12 @@
         } catch (_) {}
 
         document.getElementById('lookup-password-input').value = '';
-        await loadAuthenticatedMemberDashboard({ singleShotRestore: false });
+        if (Array.isArray(data.records) && data.global_profile) {
+          await applyAuthenticatedDashboardData(data);
+        } else {
+          renderPortalSkeletonDashboard(activeMemberSession);
+          await loadAuthenticatedMemberDashboard({ singleShotRestore: false });
+        }
         showBanner('success', mode === 'register'
           ? `Welcome @${activeMemberSession.username}! Account created — you can browse the Official Leaderboard now and play any #ABHIKISM game anytime.`
           : `Welcome back @${activeMemberSession.username}! Your member profile and Official Leaderboard are loaded below.`
@@ -1480,16 +1689,40 @@
       }
     }
 
+    async function applyAuthenticatedDashboardData(accData) {
+      hidePortalRestoringUi();
+      setMemberCloudSyncPill('synced');
+      lastLookupSource = 'cloud_account';
+      currentCloudUsername = (accData.profile && accData.profile.username) || activeMemberSession.username;
+      renderMemberProfileBar(accData.profile || activeMemberSession);
+      currentSearchRecords = Array.isArray(accData.records) ? accData.records : [];
+      renderMemberGlobalPoints(accData.global_profile || null, currentSearchRecords);
+      renderRecords(currentSearchRecords, true);
+      writePortalDashboardCache(currentCloudUsername, activeMemberSession.role, accData);
+      if (Array.isArray(accData.global_leaderboard)) {
+        portalLeaderboardCache['global_points'] = accData.global_leaderboard;
+        await loadPortalPublicLeaderboard('global_points', accData.global_leaderboard);
+      } else {
+        await loadPortalPublicLeaderboard();
+      }
+      return true;
+    }
+
     async function loadAuthenticatedMemberDashboard(opts) {
       if (!activeMemberSession || !activeMemberSession.session_token) return false;
       const singleShotRestore = Boolean(opts && opts.singleShotRestore);
       lastLookupSource = 'cloud_account';
       currentCloudUsername = activeMemberSession.username;
-      const accData = await postCloudJson({
-        action: 'user_account_records',
-        session_token: activeMemberSession.session_token,
-        include_leaderboard: true
-      });
+      let accData = null;
+      try {
+        accData = await postCloudJson({
+          action: 'user_account_records',
+          session_token: activeMemberSession.session_token,
+          include_leaderboard: true
+        });
+      } catch (_) {
+        accData = null;
+      }
       if (singleShotRestore && portalRestoreCancelled) return false;
       const explicitAuthRejected = Boolean(
         accData && !accData.ok && (
@@ -1498,35 +1731,19 @@
         )
       );
       if (!accData) {
-        if (singleShotRestore) {
-          stopPortalRestoreTimer();
-          const subEl = document.getElementById('portal-restoring-sub');
-          const retryBtn = document.getElementById('btn-portal-retry-restore');
-          if (subEl) subEl.textContent = 'Cloud sync timed out or encountered a temporary network issue. Your signed-in session is still saved.';
-          if (retryBtn) retryBtn.style.display = 'inline-block';
-          return false;
-        }
-        showBanner('error', 'Temporary network error loading your account records. Please try again.');
+        stopPortalRestoreTimer();
+        setMemberCloudSyncPill('error');
+        showBanner('info', 'Cloud sync timed out or encountered a temporary network issue. Your signed-in session is still saved — tap Retry anytime.');
         return false;
       }
       if (!accData.ok || explicitAuthRejected) {
         hidePortalRestoringUi();
+        setMemberCloudSyncPill('none');
         handleMemberLogout(true);
         showBanner('info', (accData && (accData.error || accData.message)) || 'Your session expired. Please sign in again.');
         return false;
       }
-      hidePortalRestoringUi();
-      renderMemberProfileBar(accData.profile || activeMemberSession);
-      currentSearchRecords = Array.isArray(accData.records) ? accData.records : [];
-      renderMemberGlobalPoints(accData.global_profile || null, currentSearchRecords);
-      renderRecords(currentSearchRecords, true);
-      if (Array.isArray(accData.global_leaderboard)) {
-        portalLeaderboardCache['global_points'] = accData.global_leaderboard;
-        await loadPortalPublicLeaderboard('global_points', accData.global_leaderboard);
-      } else {
-        await loadPortalPublicLeaderboard();
-      }
-      return true;
+      return await applyAuthenticatedDashboardData(accData);
     }
 
     async function handleToggleUpdatesOptIn(checked) {
@@ -1546,6 +1763,14 @@
     }
 
     async function handleMemberLogout(silent) {
+      try {
+        if (activeMemberSession && activeMemberSession.username) {
+          const ck = PORTAL_DASH_CACHE_PREFIX + String(activeMemberSession.username).trim().toLowerCase().replace(/^@+/, '');
+          sessionStorage.removeItem(ck);
+          localStorage.removeItem(ck);
+        }
+      } catch (_) {}
+      setMemberCloudSyncPill('none');
       portalRestoreCancelled = true;
       hidePortalRestoringUi();
       portalLeaderboardCache = {};
@@ -1571,14 +1796,9 @@
       loadPortalPublicLeaderboard(portalSelectedGameId);
     };
 
-    async function loadPortalPublicLeaderboard(targetGid, prefetchedRows) {
-      if (!activeMemberSession || !activeMemberSession.username) return;
-      if (targetGid) portalSelectedGameId = targetGid;
-      const sec = document.getElementById('portal-leaderboard-section');
+    function ensurePortalLeaderboardSwitcher() {
       const rowsEl = document.getElementById('portal-lb-rows');
-      const cntEl = document.getElementById('portal-lb-count');
-      if (!sec || !rowsEl) return;
-      sec.style.display = 'block';
+      if (!rowsEl) return;
       let swBar = document.getElementById('portal-lb-game-switcher');
       if (!swBar) {
         swBar = document.createElement('div');
@@ -1594,12 +1814,22 @@
         const act = portalSelectedGameId === gid;
         return `<button type="button" onclick="switchPortalLeaderboardGame('${gid}')" style="padding:6px 12px;border-radius:8px;border:1.5px solid ${act ? 'var(--ink-ochre)' : 'var(--border-subtle)'};background:${act ? 'var(--saul-crimson)' : '#0E0F12'};color:#fff;font-size:12px;font-weight:700;cursor:pointer;">${lbl}</button>`;
       }).join('');
+    }
+
+    async function loadPortalPublicLeaderboard(targetGid, prefetchedRows) {
+      if (!activeMemberSession || !activeMemberSession.username) return;
+      if (targetGid) portalSelectedGameId = targetGid;
+      const sec = document.getElementById('portal-leaderboard-section');
+      const rowsEl = document.getElementById('portal-lb-rows');
+      const cntEl = document.getElementById('portal-lb-count');
+      if (!sec || !rowsEl) return;
+      sec.style.display = 'block';
+      ensurePortalLeaderboardSwitcher();
 
       const isGlobal = portalSelectedGameId === 'global_points';
       let rows = Array.isArray(prefetchedRows) ? prefetchedRows : null;
       if (!rows) {
-        cntEl.textContent = 'Syncing (3–6s)...';
-        rowsEl.innerHTML = '<div style="padding:18px;text-align:center;color:var(--ink-ochre);font-size:13px;" role="status" aria-live="polite">Loading live Official Leaderboard (usually 3–6 seconds) <span class="portal-wait-dots" aria-hidden="true"><span></span><span></span><span></span></span></div>';
+        renderPortalLeaderboardSkeleton(rowsEl, cntEl, 'Syncing (3–6s)...');
       }
       try {
         if (!rows) {
