@@ -655,6 +655,48 @@
       outline: none;
     }
 
+    .portal-restoring-card {
+      display: none;
+      text-align: center;
+      padding: 32px 24px;
+    }
+    .portal-restoring-title {
+      font-family: 'Syne', sans-serif;
+      font-size: 19px;
+      font-weight: 800;
+      color: var(--ink-cream);
+      margin-bottom: 8px;
+    }
+    .portal-restoring-sub {
+      font-size: 13.5px;
+      color: var(--ink-muted);
+      margin-bottom: 14px;
+      line-height: 1.5;
+    }
+    .portal-wait-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0 6px;
+      vertical-align: middle;
+    }
+    .portal-wait-dots span {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ink-ochre);
+      animation: abkPortalPulse 1.1s ease-in-out infinite;
+    }
+    .portal-wait-dots span:nth-child(2) { animation-delay: 0.18s; }
+    .portal-wait-dots span:nth-child(3) { animation-delay: 0.36s; }
+    @keyframes abkPortalPulse {
+      0%, 80%, 100% { opacity: 0.25; transform: scale(0.8); }
+      40% { opacity: 1; transform: scale(1.1); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .portal-wait-dots span { animation: none; opacity: 0.8; }
+    }
+
     footer {
       border-top: 2px solid var(--border-subtle);
       background: rgba(14, 15, 18, 0.92);
@@ -747,6 +789,23 @@
       <div class="member-danger-strip" id="member-account-deletion-row">
         <span>Need to leave? You can request silent account deletion anytime (25-hour restore window before erasure).</span>
         <button type="button" class="btn-account-delete-link" id="btn-open-delete-account" onclick="openDeleteAccountModal()">Request Account Deletion</button>
+      </div>
+    </section>
+
+    <section class="search-card portal-restoring-card" id="portal-session-restoring-card" role="status" aria-live="polite">
+      <div class="portal-restoring-title" id="portal-restoring-title">
+        Restoring Your Member Portal
+        <span class="portal-wait-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+      </div>
+      <p class="portal-restoring-sub" id="portal-restoring-sub">
+        Syncing your signed-in profile, Global Points, and Official Leaderboard (usually 2–5 seconds)…
+      </p>
+      <div style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--ink-ochre);margin-bottom:16px;" id="portal-restoring-timer">
+        Connecting to cloud ledger…
+      </div>
+      <div class="btn-row" style="justify-content:center;gap:10px;display:flex;flex-wrap:wrap;">
+        <button type="button" class="btn-submit secondary" id="btn-portal-retry-restore" style="display:none;padding:8px 14px;font-size:12.5px;" onclick="retryPortalRestore()">Retry Cloud Sync</button>
+        <button type="button" class="btn-submit secondary" id="btn-portal-switch-acct" style="padding:8px 14px;font-size:12.5px;" onclick="cancelPortalRestoreAndShowLogin()">Sign In With Another Account</button>
       </div>
     </section>
 
@@ -943,6 +1002,10 @@
     let pendingDeletionCertId = '';
     let lastLookupSource = 'cloud_account';
     let activeMemberSession = null;
+    let portalRestoreTimerId = null;
+    let portalRestoreCancelled = false;
+    let portalLeaderboardCache = {};
+    let portalSelectedGameId = 'global_points';
 
     function setPortalAuthMode(mode) {
       portalAuthMode = (mode === 'register') ? 'register' : 'login';
@@ -980,6 +1043,19 @@
       return (h === '127.0.0.1' || h === 'localhost');
     }
 
+    (function preHidePortalAuthCardIfSession() {
+      try {
+        const hasHashSso = (window.location.hash || '').indexOf('abk_sso=') !== -1;
+        const hasSaved = Boolean(sessionStorage.getItem(PORTAL_SESSION_STORAGE_KEY) || localStorage.getItem(PORTAL_SESSION_STORAGE_KEY));
+        if (hasHashSso || hasSaved) {
+          const authCard = document.getElementById('auth-search-card');
+          const restCard = document.getElementById('portal-session-restoring-card');
+          if (authCard) authCard.style.display = 'none';
+          if (restCard) restCard.style.display = 'block';
+        }
+      } catch (_) {}
+    })();
+
     (function initPortalThemeAndMode() {
       try {
         const saved = localStorage.getItem('abhikism_dbg_theme_mode');
@@ -989,6 +1065,10 @@
           if (btn) btn.textContent = '🌑 Classic Noir';
         }
         if (isLocalServerHost()) {
+          const restCard = document.getElementById('portal-session-restoring-card');
+          const authCard = document.getElementById('auth-search-card');
+          if (restCard) restCard.style.display = 'none';
+          if (authCard) authCard.style.display = 'block';
           switchQueryMode('identifier');
         } else {
           switchQueryMode('account');
@@ -1047,6 +1127,95 @@
       banner.textContent = '';
     }
 
+    function stopPortalRestoreTimer() {
+      if (portalRestoreTimerId) {
+        clearInterval(portalRestoreTimerId);
+        portalRestoreTimerId = null;
+      }
+    }
+
+    function showPortalRestoringUi(usernameHint) {
+      const restCard = document.getElementById('portal-session-restoring-card');
+      const authCard = document.getElementById('auth-search-card');
+      const titleEl = document.getElementById('portal-restoring-title');
+      const subEl = document.getElementById('portal-restoring-sub');
+      const timerEl = document.getElementById('portal-restoring-timer');
+      const retryBtn = document.getElementById('btn-portal-retry-restore');
+      if (authCard) authCard.style.display = 'none';
+      if (restCard) restCard.style.display = 'block';
+      if (retryBtn) retryBtn.style.display = 'none';
+      if (titleEl) {
+        const cleanU = String(usernameHint || '').trim().replace(/^@+/, '');
+        titleEl.innerHTML = cleanU
+          ? `Restoring @${escapeHtml(cleanU)} <span class="portal-wait-dots" aria-hidden="true"><span></span><span></span><span></span></span>`
+          : `Restoring Your Member Portal <span class="portal-wait-dots" aria-hidden="true"><span></span><span></span><span></span></span>`;
+      }
+      if (subEl) {
+        subEl.textContent = 'Syncing your signed-in profile, Global Points, and Official Leaderboard (usually 3–6 seconds)…';
+      }
+      stopPortalRestoreTimer();
+      const startedAt = Date.now();
+      if (timerEl) timerEl.textContent = 'Connecting to cloud ledger… (0s)';
+      portalRestoreTimerId = setInterval(() => {
+        const secs = Math.floor((Date.now() - startedAt) / 1000);
+        if (timerEl) {
+          timerEl.textContent = secs >= 6
+            ? `Waiting for Google Sheets cloud response… (${secs}s)`
+            : `Syncing live scores & session… (${secs}s)`;
+        }
+      }, 500);
+    }
+
+    function hidePortalRestoringUi() {
+      stopPortalRestoreTimer();
+      const restCard = document.getElementById('portal-session-restoring-card');
+      if (restCard) restCard.style.display = 'none';
+    }
+
+    window.cancelPortalRestoreAndShowLogin = function() {
+      portalRestoreCancelled = true;
+      hidePortalRestoringUi();
+      const authCard = document.getElementById('auth-search-card');
+      if (authCard) authCard.style.display = 'block';
+    };
+
+    window.retryPortalRestore = function() {
+      portalRestoreCancelled = false;
+      restoreCloudMemberSession();
+    };
+
+    function consumePortalSsoHashIfPresent() {
+      try {
+        const rawHash = window.location.hash || '';
+        const m = rawHash.match(/abk_sso=([A-Za-z0-9\-_=+%]+)/);
+        if (!m || !m[1]) return null;
+        let b64 = decodeURIComponent(m[1]).replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4) b64 += '=';
+        const jsonStr = decodeURIComponent(escape(atob(b64)));
+        const obj = JSON.parse(jsonStr);
+        if (window.history && typeof window.history.replaceState === 'function') {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        } else {
+          window.location.hash = '';
+        }
+        if (obj && obj.session_token && obj.username) {
+          const cleanSess = {
+            username: String(obj.username).replace(/^@+/, ''),
+            role: String(obj.role || 'member').toLowerCase(),
+            email_masked: String(obj.email_masked || ''),
+            session_token: String(obj.session_token).trim()
+          };
+          const ser = JSON.stringify(cleanSess);
+          sessionStorage.setItem(PORTAL_SESSION_STORAGE_KEY, ser);
+          if (cleanSess.role !== 'admin') {
+            localStorage.setItem(PORTAL_SESSION_STORAGE_KEY, ser);
+          }
+          return cleanSess;
+        }
+      } catch (_) {}
+      return null;
+    }
+
     async function postCloudJson(payload) {
       const resp = await fetch(USERS_CLOUD_WEBHOOK_URL, {
         method: 'POST',
@@ -1057,25 +1226,39 @@
     }
 
     async function restoreCloudMemberSession() {
+      portalRestoreCancelled = false;
       try {
+        const ssoObj = consumePortalSsoHashIfPresent();
         const raw = sessionStorage.getItem(PORTAL_SESSION_STORAGE_KEY) || localStorage.getItem(PORTAL_SESSION_STORAGE_KEY);
-        if (!raw) return;
-        const parsed = JSON.parse(raw);
-        if (!parsed || !parsed.session_token || !parsed.username) return;
-        const ver = await postCloudJson({ action: 'auth_verify', session_token: parsed.session_token });
-        if (ver && ver.ok && ver.authenticated) {
-          activeMemberSession = {
-            username: ver.username,
-            role: ver.role || 'member',
-            email_masked: ver.email_masked || parsed.email_masked || '',
-            session_token: parsed.session_token
-          };
-          await loadAuthenticatedMemberDashboard();
-        } else {
-          localStorage.removeItem(PORTAL_SESSION_STORAGE_KEY);
-          sessionStorage.removeItem(PORTAL_SESSION_STORAGE_KEY);
+        const parsed = ssoObj || (raw ? JSON.parse(raw) : null);
+        if (!parsed || !parsed.session_token || !parsed.username) {
+          hidePortalRestoringUi();
+          const authCard = document.getElementById('auth-search-card');
+          if (authCard) authCard.style.display = 'block';
+          return;
         }
-      } catch (_) {}
+        showPortalRestoringUi(parsed.username);
+        activeMemberSession = {
+          username: String(parsed.username).replace(/^@+/, ''),
+          role: parsed.role || 'member',
+          email_masked: parsed.email_masked || '',
+          session_token: parsed.session_token
+        };
+        const loaded = await loadAuthenticatedMemberDashboard({ singleShotRestore: true });
+        if (portalRestoreCancelled) return;
+        if (!loaded) {
+          // Transient error state kept visible on retry card if session was not explicitly rejected
+          return;
+        }
+      } catch (_) {
+        if (!portalRestoreCancelled) {
+          stopPortalRestoreTimer();
+          const subEl = document.getElementById('portal-restoring-sub');
+          const retryBtn = document.getElementById('btn-portal-retry-restore');
+          if (subEl) subEl.textContent = 'Cloud sync timed out or encountered a network hiccup. Your saved session is still intact.';
+          if (retryBtn) retryBtn.style.display = 'inline-block';
+        }
+      }
     }
 
     async function executePortalAccountRestore(restoreToken) {
@@ -1108,7 +1291,7 @@
           }
         } catch (_) {}
         document.getElementById('lookup-password-input').value = '';
-        await loadAuthenticatedMemberDashboard();
+        await loadAuthenticatedMemberDashboard({ singleShotRestore: false });
         showBanner('success', data.message || `Welcome back @${activeMemberSession.username}! Your account and records have been restored.`);
       } catch (_) {
         showBanner('error', 'Network error restoring your account. Please retry.');
@@ -1151,7 +1334,7 @@
 
       const btnLogin = document.getElementById('btn-submit-account');
       btnLogin.disabled = true;
-      btnLogin.querySelector('span').textContent = mode === 'register' ? 'Creating Account...' : 'Signing In...';
+      btnLogin.querySelector('span').textContent = mode === 'register' ? 'Creating Account (usually 2–4s)...' : 'Signing In (usually 2–4s)...';
 
       try {
         // Local DashboardServer first when running on localhost
@@ -1214,7 +1397,7 @@
           if (rstBtn) {
             rstBtn.onclick = () => {
               rstBtn.disabled = true;
-              rstBtn.textContent = 'Restoring Account...';
+              rstBtn.textContent = 'Restoring Account (usually 2–4s)...';
               executePortalAccountRestore(data.restore_token);
             };
           }
@@ -1242,7 +1425,7 @@
         } catch (_) {}
 
         document.getElementById('lookup-password-input').value = '';
-        await loadAuthenticatedMemberDashboard();
+        await loadAuthenticatedMemberDashboard({ singleShotRestore: false });
         showBanner('success', mode === 'register'
           ? `Welcome @${activeMemberSession.username}! Account created — you can browse the Official Leaderboard now and play any #ABHIKISM game anytime.`
           : `Welcome back @${activeMemberSession.username}! Your member profile and Official Leaderboard are loaded below.`
@@ -1298,24 +1481,53 @@
       }
     }
 
-    async function loadAuthenticatedMemberDashboard() {
-      if (!activeMemberSession || !activeMemberSession.session_token) return;
+    async function loadAuthenticatedMemberDashboard(opts) {
+      if (!activeMemberSession || !activeMemberSession.session_token) return false;
+      const singleShotRestore = Boolean(opts && opts.singleShotRestore);
       lastLookupSource = 'cloud_account';
       currentCloudUsername = activeMemberSession.username;
       const accData = await postCloudJson({
         action: 'user_account_records',
-        session_token: activeMemberSession.session_token
+        session_token: activeMemberSession.session_token,
+        include_leaderboard: true
       });
-      if (!accData || !accData.ok) {
-        handleMemberLogout(true);
-        showBanner('info', 'Your session expired. Please sign in again.');
-        return;
+      if (singleShotRestore && portalRestoreCancelled) return false;
+      const explicitAuthRejected = Boolean(
+        accData && !accData.ok && (
+          accData.status === 'AUTH_REQUIRED' ||
+          /session|expired|invalid|token/i.test(String(accData.error || accData.message || ''))
+        )
+      );
+      if (!accData) {
+        if (singleShotRestore) {
+          stopPortalRestoreTimer();
+          const subEl = document.getElementById('portal-restoring-sub');
+          const retryBtn = document.getElementById('btn-portal-retry-restore');
+          if (subEl) subEl.textContent = 'Cloud sync timed out or encountered a temporary network issue. Your signed-in session is still saved.';
+          if (retryBtn) retryBtn.style.display = 'inline-block';
+          return false;
+        }
+        showBanner('error', 'Temporary network error loading your account records. Please try again.');
+        return false;
       }
+      if (!accData.ok || explicitAuthRejected) {
+        hidePortalRestoringUi();
+        handleMemberLogout(true);
+        showBanner('info', (accData && (accData.error || accData.message)) || 'Your session expired. Please sign in again.');
+        return false;
+      }
+      hidePortalRestoringUi();
       renderMemberProfileBar(accData.profile || activeMemberSession);
       currentSearchRecords = Array.isArray(accData.records) ? accData.records : [];
       renderMemberGlobalPoints(accData.global_profile || null, currentSearchRecords);
       renderRecords(currentSearchRecords, true);
-      await loadPortalPublicLeaderboard();
+      if (Array.isArray(accData.global_leaderboard)) {
+        portalLeaderboardCache['global_points'] = accData.global_leaderboard;
+        await loadPortalPublicLeaderboard('global_points', accData.global_leaderboard);
+      } else {
+        await loadPortalPublicLeaderboard();
+      }
+      return true;
     }
 
     async function handleToggleUpdatesOptIn(checked) {
@@ -1335,6 +1547,9 @@
     }
 
     async function handleMemberLogout(silent) {
+      portalRestoreCancelled = true;
+      hidePortalRestoringUi();
+      portalLeaderboardCache = {};
       const tok = activeMemberSession ? activeMemberSession.session_token : '';
       activeMemberSession = null;
       try {
@@ -1352,13 +1567,12 @@
       if (!silent) showBanner('info', 'You have been signed out cleanly.');
     }
 
-    let portalSelectedGameId = 'global_points';
     window.switchPortalLeaderboardGame = function(gid) {
       portalSelectedGameId = gid || 'global_points';
       loadPortalPublicLeaderboard(portalSelectedGameId);
     };
 
-    async function loadPortalPublicLeaderboard(targetGid) {
+    async function loadPortalPublicLeaderboard(targetGid, prefetchedRows) {
       if (!activeMemberSession || !activeMemberSession.username) return;
       if (targetGid) portalSelectedGameId = targetGid;
       const sec = document.getElementById('portal-leaderboard-section');
@@ -1382,33 +1596,39 @@
         return `<button type="button" onclick="switchPortalLeaderboardGame('${gid}')" style="padding:6px 12px;border-radius:8px;border:1.5px solid ${act ? 'var(--ink-ochre)' : 'var(--border-subtle)'};background:${act ? 'var(--saul-crimson)' : '#0E0F12'};color:#fff;font-size:12px;font-weight:700;cursor:pointer;">${lbl}</button>`;
       }).join('');
 
-      cntEl.textContent = 'Syncing...';
-      rowsEl.innerHTML = '<div style="padding:14px;text-align:center;color:var(--ink-ochre);font-size:12.5px;">Loading live Official Leaderboard...</div>';
+      const isGlobal = portalSelectedGameId === 'global_points';
+      let rows = Array.isArray(prefetchedRows) ? prefetchedRows : null;
+      if (!rows) {
+        cntEl.textContent = 'Syncing (3–6s)...';
+        rowsEl.innerHTML = '<div style="padding:18px;text-align:center;color:var(--ink-ochre);font-size:13px;" role="status" aria-live="polite">Loading live Official Leaderboard (usually 3–6 seconds) <span class="portal-wait-dots" aria-hidden="true"><span></span><span></span><span></span></span></div>';
+      }
       try {
-        const isGlobal = portalSelectedGameId === 'global_points';
-        const url = isGlobal
-          ? `${USERS_CLOUD_WEBHOOK_URL}?action=global_points_leaderboard&game_id=global_points&username=${encodeURIComponent(activeMemberSession.username)}`
-          : `${USERS_CLOUD_WEBHOOK_URL}?action=leaderboard&game_id=${encodeURIComponent(portalSelectedGameId)}&username=${encodeURIComponent(activeMemberSession.username)}`;
-        const resp = await fetch(url);
-        let data = await resp.json().catch(() => null);
-        let rows = (data && Array.isArray(data.leaderboard)) ? data.leaderboard : [];
-        if (isGlobal && (!data || data.action !== 'global_points_leaderboard')) {
-          const fb = await fetch(`${USERS_CLOUD_WEBHOOK_URL}?action=leaderboard&game_id=all&username=${encodeURIComponent(activeMemberSession.username)}`).then(r => r.json()).catch(() => null);
-          const map = {};
-          ((fb && fb.leaderboard) || []).forEach(r => {
-            const rawU = String(r.username || r.player_name || '').trim().replace(/^@+/, '');
-            if (!rawU) return;
-            const k = rawU.toLowerCase();
-            const g = String(r.game_id || 'daakbaksher-gaan').toLowerCase();
-            const s = Math.round(Number(r.score || 0) || 0);
-            if (!map[k]) map[k] = { username: rawU, points_by_game: {} };
-            if (s > Number(map[k].points_by_game[g] || 0)) map[k].points_by_game[g] = s;
-          });
-          rows = Object.keys(map).map(k => {
-            const pbg = map[k].points_by_game;
-            const tot = Object.keys(pbg).reduce((a, g) => a + pbg[g], 0);
-            return { username: map[k].username, total_global_points: tot, score: tot, points_by_game: pbg };
-          }).filter(x => x.total_global_points > 0).sort((a, b) => b.total_global_points - a.total_global_points);
+        if (!rows) {
+          const url = isGlobal
+            ? `${USERS_CLOUD_WEBHOOK_URL}?action=global_points_leaderboard&game_id=global_points&username=${encodeURIComponent(activeMemberSession.username)}`
+            : `${USERS_CLOUD_WEBHOOK_URL}?action=leaderboard&game_id=${encodeURIComponent(portalSelectedGameId)}&username=${encodeURIComponent(activeMemberSession.username)}`;
+          const resp = await fetch(url);
+          let data = await resp.json().catch(() => null);
+          rows = (data && Array.isArray(data.leaderboard)) ? data.leaderboard : [];
+          if (isGlobal && (!data || data.action !== 'global_points_leaderboard')) {
+            const fb = await fetch(`${USERS_CLOUD_WEBHOOK_URL}?action=leaderboard&game_id=all&username=${encodeURIComponent(activeMemberSession.username)}`).then(r => r.json()).catch(() => null);
+            const map = {};
+            ((fb && fb.leaderboard) || []).forEach(r => {
+              const rawU = String(r.username || r.player_name || '').trim().replace(/^@+/, '');
+              if (!rawU) return;
+              const k = rawU.toLowerCase();
+              const g = String(r.game_id || 'daakbaksher-gaan').toLowerCase();
+              const s = Math.round(Number(r.score || 0) || 0);
+              if (!map[k]) map[k] = { username: rawU, points_by_game: {} };
+              if (s > Number(map[k].points_by_game[g] || 0)) map[k].points_by_game[g] = s;
+            });
+            rows = Object.keys(map).map(k => {
+              const pbg = map[k].points_by_game;
+              const tot = Object.keys(pbg).reduce((a, g) => a + pbg[g], 0);
+              return { username: map[k].username, total_global_points: tot, score: tot, points_by_game: pbg };
+            }).filter(x => x.total_global_points > 0).sort((a, b) => b.total_global_points - a.total_global_points);
+          }
+          portalLeaderboardCache[portalSelectedGameId] = rows;
         }
         cntEl.textContent = isGlobal
           ? `${rows.length} Global Player${rows.length === 1 ? '' : 's'}`
@@ -1483,7 +1703,7 @@
       currentCloudUsername = uname;
       lastLookupSource = 'cloud_cert';
       btn.disabled = true;
-      btn.querySelector('span').textContent = 'Verifying...';
+      btn.querySelector('span').textContent = 'Verifying (usually 2–4s)...';
       try {
         const data = await postCloudJson({
           action: 'user_self_lookup',
@@ -1531,10 +1751,14 @@
         showBanner('error', 'Please enter a valid identifier.');
         return;
       }
+      if (!isLocalServerHost()) {
+        showBanner('info', 'On users.abhikism.com, please use "Member Login / Sign Up" or "Certificate Lookup" above.');
+        return;
+      }
       currentSearchIdent = ident;
       lastLookupSource = 'server';
       submitBtn.disabled = true;
-      submitBtn.querySelector('span').textContent = 'Searching...';
+      submitBtn.querySelector('span').textContent = 'Searching (usually 2–4s)...';
       try {
         const resp = await fetch('/api/user-portal/lookup', {
           method: 'POST',
@@ -1690,7 +1914,7 @@
         return;
       }
       btn.disabled = true;
-      btn.textContent = 'Processing...';
+      btn.textContent = 'Processing (usually 2–4s)...';
       try {
         const userKey = String(activeMemberSession.username || '').trim().toLowerCase().replace(/^@+/, '');
         const data = await postCloudJson({
@@ -1736,7 +1960,7 @@
       const reason = document.getElementById('modal-delete-reason').value.trim();
       const confirmBtn = document.getElementById('btn-confirm-delete');
       confirmBtn.disabled = true;
-      confirmBtn.textContent = 'Processing...';
+      confirmBtn.textContent = 'Processing (usually 2–4s)...';
       try {
         let ok = false;
         let msg = '';
