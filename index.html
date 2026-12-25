@@ -974,7 +974,7 @@
       </div>
       <div class="member-meta-strip">
         <label class="member-optin-label">
-          <input type="checkbox" id="member-updates-toggle" checked onchange="handleToggleUpdatesOptIn(this.checked)">
+          <input type="checkbox" id="member-updates-toggle" onchange="handleToggleUpdatesOptIn(this.checked)">
           <span>Email me about new #abhikism song games and updates</span>
         </label>
         <span id="member-updates-status" class="member-updates-status"></span>
@@ -1039,7 +1039,7 @@
             <input type="password" class="form-input" id="lookup-password-input" name="password" placeholder="Enter your password" required autocomplete="current-password">
           </div>
           <label class="checkbox-row" for="lookup-updates-optin" id="lookup-optin-row" style="display:none;">
-            <input type="checkbox" id="lookup-updates-optin" checked>
+            <input type="checkbox" id="lookup-updates-optin">
             <span>Email me about new #abhikism song games and updates. Your email stays strictly private.</span>
           </label>
           <div class="btn-row">
@@ -1526,28 +1526,23 @@
         const rawHash = window.location.hash || '';
         const m = rawHash.match(/abk_sso=([A-Za-z0-9\-_=+%]+)/);
         if (!m || !m[1]) return null;
-        let b64 = decodeURIComponent(m[1]).replace(/-/g, '+').replace(/_/g, '/');
-        while (b64.length % 4) b64 += '=';
-        const jsonStr = decodeURIComponent(escape(atob(b64)));
-        const obj = JSON.parse(jsonStr);
         if (window.history && typeof window.history.replaceState === 'function') {
           window.history.replaceState(null, '', window.location.pathname + window.location.search);
         } else {
           window.location.hash = '';
         }
+        let b64 = decodeURIComponent(m[1]).replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4) b64 += '=';
+        const jsonStr = decodeURIComponent(escape(atob(b64)));
+        const obj = JSON.parse(jsonStr);
         if (obj && obj.session_token && obj.username) {
-          const cleanSess = {
+          return {
             username: String(obj.username).replace(/^@+/, ''),
-            role: String(obj.role || 'member').toLowerCase(),
+            role: String(obj.role || 'member').toLowerCase() === 'admin' ? 'admin' : 'member',
             email_masked: String(obj.email_masked || ''),
-            session_token: String(obj.session_token).trim()
+            session_token: String(obj.session_token).trim(),
+            _fromSso: true
           };
-          const ser = JSON.stringify(cleanSess);
-          sessionStorage.setItem(PORTAL_SESSION_STORAGE_KEY, ser);
-          if (cleanSess.role !== 'admin') {
-            localStorage.setItem(PORTAL_SESSION_STORAGE_KEY, ser);
-          }
-          return cleanSess;
         }
       } catch (_) {}
       return null;
@@ -1566,8 +1561,37 @@
       portalRestoreCancelled = false;
       try {
         const ssoObj = consumePortalSsoHashIfPresent();
+        if (ssoObj && ssoObj._fromSso) {
+          // Verify SSO bearer token server-side BEFORE persisting or replacing any local session (blocks login fixation)
+          const verifyRes = await postCloudJson({ action: 'auth_verify', session_token: ssoObj.session_token }).catch(() => null);
+          if (!verifyRes || !verifyRes.ok || !verifyRes.username) {
+            hidePortalRestoringUi();
+            const authCard = document.getElementById('auth-search-card');
+            if (authCard) authCard.style.display = 'block';
+            showBanner('info', 'Your arcade handoff session expired or could not be verified. Please sign in below.');
+            return;
+          }
+          const verifiedRole = String(verifyRes.role || 'member').toLowerCase() === 'admin' ? 'admin' : 'member';
+          const cleanSess = {
+            username: String(verifyRes.username).replace(/^@+/, ''),
+            role: verifiedRole,
+            email_masked: String(verifyRes.email_masked || ssoObj.email_masked || ''),
+            session_token: ssoObj.session_token
+          };
+          const ser = JSON.stringify(cleanSess);
+          sessionStorage.setItem(PORTAL_SESSION_STORAGE_KEY, ser);
+          if (verifiedRole === 'admin') {
+            localStorage.removeItem(PORTAL_SESSION_STORAGE_KEY);
+          } else {
+            localStorage.setItem(PORTAL_SESSION_STORAGE_KEY, ser);
+          }
+          activeMemberSession = cleanSess;
+          showPortalRestoringUi(activeMemberSession.username);
+          await loadAuthenticatedMemberDashboard({ singleShotRestore: true });
+          return;
+        }
         const raw = sessionStorage.getItem(PORTAL_SESSION_STORAGE_KEY) || localStorage.getItem(PORTAL_SESSION_STORAGE_KEY);
-        const parsed = ssoObj || (raw ? JSON.parse(raw) : null);
+        const parsed = raw ? JSON.parse(raw) : null;
         if (!parsed || !parsed.session_token || !parsed.username) {
           hidePortalRestoringUi();
           const authCard = document.getElementById('auth-search-card');
@@ -1576,7 +1600,7 @@
         }
         activeMemberSession = {
           username: String(parsed.username).replace(/^@+/, ''),
-          role: parsed.role || 'member',
+          role: String(parsed.role || 'member').toLowerCase() === 'admin' ? 'admin' : 'member',
           email_masked: parsed.email_masked || '',
           session_token: parsed.session_token
         };
@@ -1807,9 +1831,10 @@
         const sc = Math.round(Math.max(0, Number(rec.score || 0) || 0));
         if (sc > Number(byGame[gid] || 0)) byGame[gid] = sc;
       });
-      const liveIds = ['taar-kata-ektara', 'daakbaksher-gaan'];
+      const liveIds = ['er-kom-jabo-na', 'taar-kata-ektara', 'daakbaksher-gaan'];
       const total = liveIds.reduce((s, k) => s + Math.round(Number(byGame[k] || 0) || 0), 0);
       const labels = {
+        'er-kom-jabo-na': 'Er Kom Jabo Na',
         'taar-kata-ektara': 'Taar Kata Ektara',
         'daakbaksher-gaan': 'DaakBaksher Gaan'
       };
@@ -1940,13 +1965,21 @@
         swBar.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px 0;';
         rowsEl.parentNode.insertBefore(swBar, rowsEl);
       }
+      if (!swBar.dataset.portalSwBound) {
+        swBar.dataset.portalSwBound = '1';
+        swBar.addEventListener('click', (ev) => {
+          const btn = ev.target && ev.target.closest ? ev.target.closest('[data-portal-game]') : null;
+          if (btn && swBar.contains(btn)) switchPortalLeaderboardGame(btn.dataset.portalGame || 'global_points');
+        });
+      }
       swBar.innerHTML = [
         ['global_points', 'Global Points (All Games)'],
+        ['er-kom-jabo-na', 'Er Kom Jabo Na (v1.0.0)'],
         ['taar-kata-ektara', 'Taar Kata Ektara (v2.2.1)'],
         ['daakbaksher-gaan', 'DaakBaksher Gaan (v9.2.1)']
       ].map(([gid, lbl]) => {
         const act = portalSelectedGameId === gid;
-        return `<button type="button" class="lb-switch-btn${act ? ' active' : ''}" onclick="switchPortalLeaderboardGame('${gid}')">${lbl}</button>`;
+        return `<button type="button" class="lb-switch-btn${act ? ' active' : ''}" data-portal-game="${escapeHtml(gid)}">${escapeHtml(lbl)}</button>`;
       }).join('');
     }
 
@@ -1967,11 +2000,27 @@
       }
       try {
         if (!rows) {
-          const url = isGlobal
-            ? `${USERS_CLOUD_WEBHOOK_URL}?action=global_points_leaderboard&game_id=global_points&username=${encodeURIComponent(activeMemberSession.username)}`
-            : `${USERS_CLOUD_WEBHOOK_URL}?action=leaderboard&game_id=${encodeURIComponent(portalSelectedGameId)}&username=${encodeURIComponent(activeMemberSession.username)}`;
-          const resp = await fetch(url);
-          let data = await resp.json().catch(() => null);
+          let data = null;
+          if (activeMemberSession && activeMemberSession.session_token) {
+            const pData = await postCloudJson({
+              action: isGlobal ? 'global_points_leaderboard' : 'leaderboard',
+              game_id: portalSelectedGameId,
+              session_token: activeMemberSession.session_token,
+              username: activeMemberSession.username,
+              dry_run: true
+            }).catch(() => null);
+            if (pData && (Array.isArray(pData.leaderboard) || pData.status === 'AUTH_REQUIRED')) {
+              data = pData;
+            }
+          }
+          if (!data) {
+            // Backwards-compat fallback while live GAS is still v5.5
+            const url = isGlobal
+              ? `${USERS_CLOUD_WEBHOOK_URL}?action=global_points_leaderboard&game_id=global_points&username=${encodeURIComponent(activeMemberSession.username)}`
+              : `${USERS_CLOUD_WEBHOOK_URL}?action=leaderboard&game_id=${encodeURIComponent(portalSelectedGameId)}&username=${encodeURIComponent(activeMemberSession.username)}`;
+            const resp = await fetch(url);
+            data = await resp.json().catch(() => null);
+          }
           rows = (data && Array.isArray(data.leaderboard)) ? data.leaderboard : [];
           if (isGlobal && (!data || data.action !== 'global_points_leaderboard')) {
             const fb = await fetch(`${USERS_CLOUD_WEBHOOK_URL}?action=leaderboard&game_id=all&username=${encodeURIComponent(activeMemberSession.username)}`).then(r => r.json()).catch(() => null);
@@ -2001,7 +2050,7 @@
           return;
         }
         if (isGlobal) {
-          const labels = { 'taar-kata-ektara': 'Taar Kata Ektara', 'daakbaksher-gaan': 'DaakBaksher Gaan' };
+          const labels = { 'er-kom-jabo-na': 'Er Kom Jabo Na', 'taar-kata-ektara': 'Taar Kata Ektara', 'daakbaksher-gaan': 'DaakBaksher Gaan' };
           rowsEl.innerHTML = rows.slice(0, 25).map((r, idx) => {
             const rank = idx + 1;
             const uname = r.username ? ('@' + String(r.username).replace(/^@+/, '')) : (r.player_name || '@player');
@@ -2062,6 +2111,10 @@
         showBanner('error', 'Please enter both your Certificate ID and matching @username.');
         return;
       }
+      if (!activeMemberSession || !activeMemberSession.session_token) {
+        showBanner('info', 'Please sign in on the Member Login / Sign Up tab first to look up or manage certificate records.');
+        return;
+      }
       currentSearchIdent = certId;
       currentCloudUsername = uname;
       lastLookupSource = 'cloud_cert';
@@ -2070,12 +2123,13 @@
       try {
         const data = await postCloudJson({
           action: 'user_self_lookup',
+          session_token: activeMemberSession.session_token,
           certificate_id: certId,
           username: uname,
           _hp_check: hpCheck
         });
-        if (!data || data.status === 'ERROR' || data.status === 'RATE_LIMITED' || data.status === 'REJECTED_BOT') {
-          showBanner('error', (data && data.message) ? data.message : 'Unable to verify certificate record.');
+        if (!data || data.status === 'AUTH_REQUIRED' || data.status === 'ERROR' || data.status === 'RATE_LIMITED' || data.status === 'REJECTED_BOT') {
+          showBanner('error', (data && data.message) ? data.message : 'Unable to verify certificate record. Please sign in and try again.');
           return;
         }
         currentSearchRecords = Array.isArray(data.records) ? data.records : [];
@@ -2187,6 +2241,20 @@
       emptyState.style.display = 'none';
       resultsSection.style.display = 'block';
       countBadge.textContent = `${records.length} Active Record${records.length > 1 ? 's' : ''}`;
+      if (!recordsContainer.dataset.abkRecBound) {
+        recordsContainer.dataset.abkRecBound = '1';
+        recordsContainer.addEventListener('click', (ev) => {
+          const copyBtn = ev.target && ev.target.closest ? ev.target.closest('[data-copy-cert]') : null;
+          if (copyBtn && recordsContainer.contains(copyBtn)) {
+            copyCertId(copyBtn.dataset.copyCert || '');
+            return;
+          }
+          const delBtn = ev.target && ev.target.closest ? ev.target.closest('[data-delete-cert]') : null;
+          if (delBtn && recordsContainer.contains(delBtn)) {
+            openDeleteModal(delBtn.dataset.deleteCert || '');
+          }
+        });
+      }
 
       records.forEach(rec => {
         const card = document.createElement('div');
@@ -2199,7 +2267,7 @@
           <div class="record-top">
             <div class="cert-id-group">
               <span class="cert-badge">${escapeHtml(rec.certificate_id || 'N/A')}</span>
-              <button type="button" class="copy-btn" onclick="copyCertId('${escapeHtml(rec.certificate_id)}')">Copy ID</button>
+              <button type="button" class="copy-btn" data-copy-cert="${escapeHtml(rec.certificate_id || '')}">Copy ID</button>
               ${rec.game_title ? `<span style="font-size:12px;color:var(--ink-muted);">${escapeHtml(rec.game_title)}</span>` : ''}
             </div>
             <span class="status-pill ${isDeleted ? 'deleted' : 'active'}">${isDeleted ? 'DELETED' : 'ACTIVE'}</span>
@@ -2224,7 +2292,7 @@
           </div>
           ${!isDeleted ? `
             <div class="record-actions">
-              <button type="button" class="btn-delete-request" onclick="openDeleteModal('${escapeHtml(rec.certificate_id)}')">
+              <button type="button" class="btn-delete-request" data-delete-cert="${escapeHtml(rec.certificate_id || '')}">
                 Request Data Deletion
               </button>
             </div>
@@ -2292,8 +2360,13 @@
           try {
             sessionStorage.removeItem(PORTAL_SESSION_STORAGE_KEY);
             localStorage.removeItem(PORTAL_SESSION_STORAGE_KEY);
+            sessionStorage.removeItem('abhikism_dbg_active_session');
             localStorage.removeItem('abhikism_dbg_active_session');
-            if (userKey) localStorage.removeItem('abhikism_v5_global_profile_' + userKey);
+            if (userKey) {
+              sessionStorage.removeItem(PORTAL_DASH_CACHE_PREFIX + userKey);
+              localStorage.removeItem(PORTAL_DASH_CACHE_PREFIX + userKey);
+              localStorage.removeItem('abhikism_v5_global_profile_' + userKey);
+            }
           } catch (_) {}
           activeMemberSession = null;
           document.getElementById('member-profile-bar').style.display = 'none';
@@ -2338,8 +2411,14 @@
           ok = Boolean(data && data.status === 'SUCCESS');
           msg = (data && data.message) ? data.message : 'Unable to delete record.';
         } else if (lastLookupSource === 'cloud_cert') {
+          if (!activeMemberSession || !activeMemberSession.session_token) {
+            closeDeleteModal();
+            showBanner('error', 'Please sign in on the Member Login / Sign Up tab to delete a record.');
+            return;
+          }
           const data = await postCloudJson({
             action: 'user_self_delete',
+            session_token: activeMemberSession.session_token,
             certificate_id: certId,
             username: currentCloudUsername,
             confirmation: true,
