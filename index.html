@@ -1682,7 +1682,8 @@
           role: data.role || 'member',
           email_masked: data.email_masked || '',
           updates_opt_in: data.updates_opt_in !== false,
-          session_token: data.session_token
+          session_token: data.session_token,
+          cookieSso: Boolean(window.ABHIKISM_TURNSTILE && window.ABHIKISM_TURNSTILE.isProdAbhikismHost())
         };
         try {
           persistPortalSessionObj(activeMemberSession);
@@ -1822,7 +1823,8 @@
           role: data.role || 'member',
           email_masked: data.email_masked || email,
           updates_opt_in: data.updates_opt_in !== false,
-          session_token: data.session_token
+          session_token: data.session_token,
+          cookieSso: Boolean(window.ABHIKISM_TURNSTILE && window.ABHIKISM_TURNSTILE.isProdAbhikismHost())
         };
         try {
           persistPortalSessionObj(activeMemberSession);
@@ -1913,8 +1915,12 @@
       return true;
     }
 
+    function hasActivePortalAuth(s) {
+      return Boolean(s && s.username && (s.session_token || s.cookieSso));
+    }
+
     async function loadAuthenticatedMemberDashboard(opts) {
-      if (!activeMemberSession || !activeMemberSession.session_token) return false;
+      if (!hasActivePortalAuth(activeMemberSession)) return false;
       const singleShotRestore = Boolean(opts && opts.singleShotRestore);
       lastLookupSource = 'cloud_account';
       currentCloudUsername = activeMemberSession.username;
@@ -1922,7 +1928,7 @@
       try {
         accData = await postCloudJson({
           action: 'user_account_records',
-          session_token: activeMemberSession.session_token,
+          session_token: activeMemberSession.session_token || undefined,
           include_leaderboard: true
         });
       } catch (_) {
@@ -1952,13 +1958,13 @@
     }
 
     async function handleToggleUpdatesOptIn(checked) {
-      if (!activeMemberSession || !activeMemberSession.session_token || activeMemberSession.local_only) return;
+      if (!hasActivePortalAuth(activeMemberSession) || activeMemberSession.local_only) return;
       const stEl = document.getElementById('member-updates-status');
       if (stEl) stEl.textContent = 'Saving...';
       try {
         const res = await postCloudJson({
           action: 'user_account_update_prefs',
-          session_token: activeMemberSession.session_token,
+          session_token: activeMemberSession.session_token || undefined,
           updates_opt_in: Boolean(checked)
         });
         if (stEl) stEl.textContent = (res && res.ok) ? (checked ? '✓ Updates ON' : 'Updates Paused') : 'Retry';
@@ -2047,11 +2053,12 @@
       try {
         if (!rows) {
           let data = null;
-          if (activeMemberSession && activeMemberSession.session_token) {
+          const isCfPortal = USERS_CLOUD_WEBHOOK_URL.startsWith('https://api.abhikism.com/');
+          if (hasActivePortalAuth(activeMemberSession) || isCfPortal) {
             const pData = await postCloudJson({
               action: isGlobal ? 'global_points_leaderboard' : 'leaderboard',
               game_id: portalSelectedGameId,
-              session_token: activeMemberSession.session_token,
+              session_token: (activeMemberSession && activeMemberSession.session_token) || undefined,
               username: activeMemberSession.username,
               dry_run: true
             }).catch(() => null);
@@ -2059,7 +2066,7 @@
               data = pData;
             }
           }
-          if (!data) {
+          if (!data && !isCfPortal) {
             // Backwards-compat fallback while live GAS is still v5.5
             const url = isGlobal
               ? `${USERS_CLOUD_WEBHOOK_URL}?action=global_points_leaderboard&game_id=global_points&username=${encodeURIComponent(activeMemberSession.username)}`
@@ -2068,7 +2075,7 @@
             data = await resp.json().catch(() => null);
           }
           rows = (data && Array.isArray(data.leaderboard)) ? data.leaderboard : [];
-          if (isGlobal && (!data || data.action !== 'global_points_leaderboard')) {
+          if (isGlobal && !isCfPortal && (!data || data.action !== 'global_points_leaderboard')) {
             const fb = await fetch(`${USERS_CLOUD_WEBHOOK_URL}?action=leaderboard&game_id=all&username=${encodeURIComponent(activeMemberSession.username)}`).then(r => r.json()).catch(() => null);
             const map = {};
             ((fb && fb.leaderboard) || []).forEach(r => {
@@ -2157,7 +2164,7 @@
         showBanner('error', 'Please enter both your Certificate ID and matching @username.');
         return;
       }
-      if (!activeMemberSession || !activeMemberSession.session_token) {
+      if (!hasActivePortalAuth(activeMemberSession)) {
         showBanner('info', 'Please sign in on the Member Login / Sign Up tab first to look up or manage certificate records.');
         return;
       }
@@ -2169,7 +2176,7 @@
       try {
         const data = await postCloudJson({
           action: 'user_self_lookup',
-          session_token: activeMemberSession.session_token,
+          session_token: activeMemberSession.session_token || undefined,
           certificate_id: certId,
           username: uname,
           _hp_check: hpCheck
@@ -2380,7 +2387,7 @@
     }
 
     async function executeAccountSoftDeletion() {
-      if (!activeMemberSession || !activeMemberSession.session_token) return;
+      if (!hasActivePortalAuth(activeMemberSession)) return;
       const pw = (document.getElementById('delete-acct-password')?.value || '');
       const reason = (document.getElementById('delete-acct-reason')?.value || '').trim();
       const errEl = document.getElementById('del-acct-error');
@@ -2396,7 +2403,7 @@
         const userKey = String(activeMemberSession.username || '').trim().toLowerCase().replace(/^@+/, '');
         const data = await postCloudJson({
           action: 'user_account_soft_delete',
-          session_token: activeMemberSession.session_token,
+          session_token: activeMemberSession.session_token || undefined,
           password: pw,
           confirmation: true,
           reason: reason || 'User requested silent soft deletion via users.abhikism.com'
@@ -2416,7 +2423,7 @@
           } catch (_) {}
           activeMemberSession = null;
           document.getElementById('member-profile-bar').style.display = 'none';
-          document.getElementById('auth-search-card').style.display = 'block';
+          showPortalAuthCardWithTurnstile();
           document.getElementById('results-section').style.display = 'none';
           document.getElementById('empty-state').style.display = 'none';
           document.getElementById('portal-leaderboard-section').style.display = 'none';
@@ -2446,10 +2453,10 @@
       try {
         let ok = false;
         let msg = '';
-        if (lastLookupSource === 'cloud_account' && activeMemberSession && activeMemberSession.session_token) {
+        if (lastLookupSource === 'cloud_account' && hasActivePortalAuth(activeMemberSession)) {
           const data = await postCloudJson({
             action: 'user_account_delete_record',
-            session_token: activeMemberSession.session_token,
+            session_token: activeMemberSession.session_token || undefined,
             certificate_id: certId,
             confirmation: true,
             reason: reason
@@ -2457,14 +2464,14 @@
           ok = Boolean(data && data.status === 'SUCCESS');
           msg = (data && data.message) ? data.message : 'Unable to delete record.';
         } else if (lastLookupSource === 'cloud_cert') {
-          if (!activeMemberSession || !activeMemberSession.session_token) {
+          if (!hasActivePortalAuth(activeMemberSession)) {
             closeDeleteModal();
             showBanner('error', 'Please sign in on the Member Login / Sign Up tab to delete a record.');
             return;
           }
           const data = await postCloudJson({
             action: 'user_self_delete',
-            session_token: activeMemberSession.session_token,
+            session_token: activeMemberSession.session_token || undefined,
             certificate_id: certId,
             username: currentCloudUsername,
             confirmation: true,
