@@ -896,6 +896,7 @@
       }
     }
   </style>
+  <script src="./abhikism-turnstile.js"></script>
 </head>
 <body>
 
@@ -1042,6 +1043,7 @@
             <input type="checkbox" id="lookup-updates-optin">
             <span>Email me about new #abhikism song games and updates. Your email stays strictly private.</span>
           </label>
+          <div id="portal-auth-turnstile-slot" style="margin:12px 0 8px;min-height:65px;display:flex;justify-content:center;"></div>
           <div class="btn-row">
             <button type="submit" class="btn-submit" id="btn-submit-account">
               <span>Sign In to Member Portal</span>
@@ -1182,7 +1184,7 @@
   </footer>
 
   <script>
-    const USERS_CLOUD_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbwETZpwdI0c7xguhbsMv27F-86LKlXi9xnH4WtC1WLROeUCzqhV_2ONZtIrU0lXWA_1Xw/exec";
+    const USERS_CLOUD_WEBHOOK_URL = "https://api.abhikism.com/";
     const PORTAL_SESSION_STORAGE_KEY = 'abhikism_users_portal_session_v4';
     const PORTAL_DASH_CACHE_PREFIX = 'abhikism_portal_dash_cache_v1_';
 
@@ -1228,6 +1230,10 @@
       const rb = document.getElementById('portal-restore-box');
       if (rb) { rb.style.display = 'none'; rb.innerHTML = ''; }
       hideBanner();
+      const card = document.getElementById('auth-search-card');
+      if (card && card.style.display !== 'none' && window.ABHIKISM_TURNSTILE) {
+        window.ABHIKISM_TURNSTILE.mount('portal-auth-turnstile-slot', isReg ? 'signup' : 'login');
+      }
     }
 
     function isLocalServerHost() {
@@ -1549,12 +1555,37 @@
     }
 
     async function postCloudJson(payload) {
+      const isCf = USERS_CLOUD_WEBHOOK_URL.startsWith('https://api.abhikism.com/');
       const resp = await fetch(USERS_CLOUD_WEBHOOK_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        credentials: isCf ? 'include' : 'omit',
+        headers: { 'Content-Type': isCf ? 'application/json' : 'text/plain;charset=utf-8' },
         body: JSON.stringify(payload)
       });
       return await resp.json().catch(() => null);
+    }
+
+    function persistPortalSessionObj(sess) {
+      if (!sess || !sess.username) return;
+      const isProd = window.ABHIKISM_TURNSTILE && window.ABHIKISM_TURNSTILE.isProdAbhikismHost();
+      const storageObj = isProd
+        ? { username: sess.username, role: sess.role || 'member', email_masked: sess.email_masked || '', updates_opt_in: Boolean(sess.updates_opt_in), cookieSso: true }
+        : sess;
+      const ser = JSON.stringify(storageObj);
+      sessionStorage.setItem(PORTAL_SESSION_STORAGE_KEY, ser);
+      if (String(sess.role || '').toLowerCase() === 'admin') {
+        localStorage.removeItem(PORTAL_SESSION_STORAGE_KEY);
+      } else {
+        localStorage.setItem(PORTAL_SESSION_STORAGE_KEY, ser);
+      }
+    }
+
+    function showPortalAuthCardWithTurnstile() {
+      const authCard = document.getElementById('auth-search-card');
+      if (authCard) authCard.style.display = 'block';
+      if (window.ABHIKISM_TURNSTILE) {
+        window.ABHIKISM_TURNSTILE.mount('portal-auth-turnstile-slot', portalAuthMode === 'register' ? 'signup' : 'login');
+      }
     }
 
     async function restoreCloudMemberSession() {
@@ -1566,8 +1597,7 @@
           const verifyRes = await postCloudJson({ action: 'auth_verify', session_token: ssoObj.session_token }).catch(() => null);
           if (!verifyRes || !verifyRes.ok || !verifyRes.username) {
             hidePortalRestoringUi();
-            const authCard = document.getElementById('auth-search-card');
-            if (authCard) authCard.style.display = 'block';
+            showPortalAuthCardWithTurnstile();
             showBanner('info', 'Your arcade handoff session expired or could not be verified. Please sign in below.');
             return;
           }
@@ -1578,13 +1608,7 @@
             email_masked: String(verifyRes.email_masked || ssoObj.email_masked || ''),
             session_token: ssoObj.session_token
           };
-          const ser = JSON.stringify(cleanSess);
-          sessionStorage.setItem(PORTAL_SESSION_STORAGE_KEY, ser);
-          if (verifiedRole === 'admin') {
-            localStorage.removeItem(PORTAL_SESSION_STORAGE_KEY);
-          } else {
-            localStorage.setItem(PORTAL_SESSION_STORAGE_KEY, ser);
-          }
+          persistPortalSessionObj(cleanSess);
           activeMemberSession = cleanSess;
           showPortalRestoringUi(activeMemberSession.username);
           await loadAuthenticatedMemberDashboard({ singleShotRestore: true });
@@ -1592,17 +1616,35 @@
         }
         const raw = sessionStorage.getItem(PORTAL_SESSION_STORAGE_KEY) || localStorage.getItem(PORTAL_SESSION_STORAGE_KEY);
         const parsed = raw ? JSON.parse(raw) : null;
-        if (!parsed || !parsed.session_token || !parsed.username) {
+        if (!parsed || !parsed.username || (!parsed.session_token && !parsed.cookieSso)) {
+          // Try silent HttpOnly .abhikism.com cookie SSO first!
+          const ck = (window.ABHIKISM_TURNSTILE && window.ABHIKISM_TURNSTILE.verifyCookieSession)
+            ? await window.ABHIKISM_TURNSTILE.verifyCookieSession(USERS_CLOUD_WEBHOOK_URL)
+            : null;
+          if (ck && ck.ok && ck.username) {
+            activeMemberSession = {
+              username: String(ck.username).replace(/^@+/, ''),
+              role: String(ck.role || 'member').toLowerCase() === 'admin' ? 'admin' : 'member',
+              email_masked: ck.email_masked || '',
+              updates_opt_in: Boolean(ck.updates_opt_in),
+              session_token: '',
+              cookieSso: true
+            };
+            persistPortalSessionObj(activeMemberSession);
+            showPortalRestoringUi(activeMemberSession.username);
+            await loadAuthenticatedMemberDashboard({ singleShotRestore: true });
+            return;
+          }
           hidePortalRestoringUi();
-          const authCard = document.getElementById('auth-search-card');
-          if (authCard) authCard.style.display = 'block';
+          showPortalAuthCardWithTurnstile();
           return;
         }
         activeMemberSession = {
           username: String(parsed.username).replace(/^@+/, ''),
           role: String(parsed.role || 'member').toLowerCase() === 'admin' ? 'admin' : 'member',
           email_masked: parsed.email_masked || '',
-          session_token: parsed.session_token
+          session_token: parsed.session_token || '',
+          cookieSso: Boolean(parsed.cookieSso)
         };
         showPortalRestoringUi(activeMemberSession.username);
         const loaded = await loadAuthenticatedMemberDashboard({ singleShotRestore: true });
@@ -1643,11 +1685,7 @@
           session_token: data.session_token
         };
         try {
-          const ser = JSON.stringify(activeMemberSession);
-          sessionStorage.setItem(PORTAL_SESSION_STORAGE_KEY, ser);
-          if (activeMemberSession.role !== 'admin') {
-            localStorage.setItem(PORTAL_SESSION_STORAGE_KEY, ser);
-          }
+          persistPortalSessionObj(activeMemberSession);
         } catch (_) {}
         document.getElementById('lookup-password-input').value = '';
         await loadAuthenticatedMemberDashboard({ singleShotRestore: false });
@@ -1691,6 +1729,14 @@
         return;
       }
 
+      const onProdPortal = !isLocalServerHost() && window.ABHIKISM_TURNSTILE && window.ABHIKISM_TURNSTILE.isProdAbhikismHost();
+      const turnstileToken = window.ABHIKISM_TURNSTILE ? window.ABHIKISM_TURNSTILE.getToken('portal-auth-turnstile-slot') : '';
+      if (onProdPortal && !turnstileToken) {
+        showBanner('error', 'Please complete the quick security check below before continuing.');
+        window.ABHIKISM_TURNSTILE.mount('portal-auth-turnstile-slot', mode === 'register' ? 'signup' : 'login');
+        return;
+      }
+
       const btnLogin = document.getElementById('btn-submit-account');
       btnLogin.disabled = true;
       btnLogin.querySelector('span').textContent = mode === 'register' ? 'Creating Account (usually 2–4s)...' : 'Signing In (usually 2–4s)...';
@@ -1731,7 +1777,7 @@
           }
         }
 
-        // Live Cloud Auth via Apps Script v5.2 (2-field Login + 1-shot Dashboard Bundle)
+        // Live Cloud Auth via api.abhikism.com (D1 PBKDF2 + Turnstile + HttpOnly SSO cookie)
         const data = await postCloudJson({
           action: mode === 'register' ? 'auth_register' : 'auth_login',
           identifier: uname,
@@ -1739,6 +1785,7 @@
           email: email,
           password: password,
           updates_opt_in: updatesOptIn,
+          cf_turnstile_token: turnstileToken,
           include_dashboard: true,
           include_leaderboard: true,
           source_origin: window.location.hostname || 'users.abhikism.com',
@@ -1778,11 +1825,7 @@
           session_token: data.session_token
         };
         try {
-          const ser = JSON.stringify(activeMemberSession);
-          sessionStorage.setItem(PORTAL_SESSION_STORAGE_KEY, ser);
-          if (activeMemberSession.role !== 'admin') {
-            localStorage.setItem(PORTAL_SESSION_STORAGE_KEY, ser);
-          }
+          persistPortalSessionObj(activeMemberSession);
         } catch (_) {}
 
         document.getElementById('lookup-password-input').value = '';
@@ -1799,6 +1842,9 @@
       } catch (err) {
         showBanner('error', 'Network error reaching the #abhikism cloud auth endpoint. Please retry.');
       } finally {
+        if (window.ABHIKISM_TURNSTILE && typeof window.ABHIKISM_TURNSTILE.reset === 'function') {
+          window.ABHIKISM_TURNSTILE.reset('portal-auth-turnstile-slot');
+        }
         btnLogin.disabled = false;
         btnLogin.querySelector('span').textContent = portalAuthMode === 'register' ? 'Create New Member Account' : 'Sign In to Member Portal';
       }
@@ -1939,11 +1985,11 @@
         sessionStorage.removeItem(PORTAL_SESSION_STORAGE_KEY);
         localStorage.removeItem(PORTAL_SESSION_STORAGE_KEY);
       } catch (_) {}
-      if (tok && !isLocalServerHost()) {
-        postCloudJson({ action: 'auth_logout', session_token: tok }).catch(() => {});
+      if (!isLocalServerHost() && (tok || USERS_CLOUD_WEBHOOK_URL.startsWith('https://api.abhikism.com/'))) {
+        postCloudJson({ action: 'auth_logout', session_token: tok || undefined }).catch(() => {});
       }
       document.getElementById('member-profile-bar').style.display = 'none';
-      document.getElementById('auth-search-card').style.display = 'block';
+      showPortalAuthCardWithTurnstile();
       document.getElementById('results-section').style.display = 'none';
       document.getElementById('empty-state').style.display = 'none';
       document.getElementById('portal-leaderboard-section').style.display = 'none';
